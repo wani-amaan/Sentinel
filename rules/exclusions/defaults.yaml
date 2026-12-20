@@ -46,6 +46,7 @@ excluded_extensions:
 
 placeholder_patterns:
   - '(?i)^(your|my|replace|insert|enter|put)[_-]'
+  - '(?i)^(test|testing|demo)[_-][a-z0-9_-]*(key|token|secret|password|pass|salt|value|val|cred|id)$'
   - '(?i)(example|placeholder|changeme|change[_-]?me|dummy|sample|fake|mock|redacted|todo|tbd)'
   - '(?i)^<[^>]+>$'
   - '(?i)^\$\{[^}]+\}$'

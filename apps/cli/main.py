@@ -221,7 +221,7 @@ def _render_findings_table(
         hist_table = Table(
             title=(
                 f"Deleted Historical Exposures ({len(historical_deleted)}) "
-                "? Still in Git History, NOT Revoked (Revocation: UNVERIFIED)"
+                "- Still in Git History, NOT Revoked (Revocation: UNVERIFIED)"
             ),
             show_header=True,
             header_style="bold yellow",

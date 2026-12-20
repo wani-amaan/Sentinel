@@ -547,25 +547,21 @@ def analyze_git_history(
 
     def inspect_diff_line(text: str, change_type: str) -> None:
         nonlocal pem_buffer_type, pem_buffer_lines
-        if current_commit is None or not current_file or not text:
-            return
-        if pem_buffer_type is not None:
-            if pem_buffer_type == change_type and len(pem_buffer_lines) < 200:
-                pem_buffer_lines.append(text)
-                if _PEM_END_RE.search(text):
-                    flush_pem_buffer()
-                return
-            flush_pem_buffer()
-        if _PEM_BEGIN_RE.search(text):
-            pem_buffer_type = change_type
-            pem_buffer_lines = [text]
-            if _PEM_END_RE.search(text):
-                flush_pem_buffer()
+        if current_commit is None or not current_file:
             return
         if len(text) > 10_000:
+            flush_pem_buffer()
             return
-        found, _ = scanner.scan_text(text, current_file)
-        record_findings(found, change_type)
+        # Buffer contiguous same-change-type diff lines (PEM + general multiline secrets).
+        if pem_buffer_type is not None and pem_buffer_type != change_type:
+            flush_pem_buffer()
+        current_size = sum(len(x) + 1 for x in pem_buffer_lines)
+        if len(pem_buffer_lines) >= 200 or (current_size + len(text)) > 20_000:
+            flush_pem_buffer()
+        pem_buffer_type = change_type
+        pem_buffer_lines.append(text)
+        if _PEM_END_RE.search(text):
+            flush_pem_buffer()
 
     proc = subprocess.Popen(
         cmd,

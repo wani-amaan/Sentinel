@@ -348,6 +348,50 @@ FindingsScreen #detail_scroll {
 FindingsScreen #finding_detail {
     height: auto;
 }
+
+/* Phase 7 responsive narrow-window rules */
+HomeScreen.narrow .home-grid {
+    layout: vertical;
+    height: auto;
+}
+HomeScreen.narrow .home-col-left,
+HomeScreen.narrow .home-col-right {
+    width: 100%;
+    height: auto;
+}
+HomeScreen.narrow .home-btn {
+    height: 1;
+    min-height: 1;
+    border: none;
+    padding: 0 2;
+    margin: 0;
+}
+FindingsScreen .filter-row {
+    height: auto;
+    margin: 0 1;
+}
+FindingsScreen .filter-row Button {
+    min-width: 6;
+    padding: 0 1;
+    margin: 0 1 0 0;
+}
+FindingsScreen .triage-row {
+    height: auto;
+    margin: 0 1;
+}
+FindingsScreen .triage-row Button {
+    min-width: 6;
+    padding: 0 1;
+    margin: 0 1 0 0;
+}
+FindingsScreen #findings_table {
+    height: 7;
+    max-height: 7;
+}
+FindingsScreen #detail_scroll {
+    height: 1fr;
+    min-height: 7;
+}
 """
 
 _NO_COLOR_CSS = """
@@ -1027,12 +1071,13 @@ class FindingsScreen(Screen[None]):
         with Horizontal(classes="filter-row"):
             yield Button("Findings", id="tab_findings", classes="active-filter")
             yield Button("Historical Deleted", id="tab_exposures")
-            yield Button("All Sev", id="sev_all", classes="active-filter")
+            yield Button("Hide Suppressed", id="exp_toggle_sup")
+        with Horizontal(classes="filter-row"):
+            yield Button("All", id="sev_all", classes="active-filter")
             yield Button("Critical", id="sev_critical")
             yield Button("High", id="sev_high")
             yield Button("Medium", id="sev_medium")
             yield Button("Low", id="sev_low")
-            yield Button("Hide Suppressed", id="exp_toggle_sup")
         yield DataTable(id="findings_table", cursor_type="row")
         with VerticalScroll(classes="panel", id="detail_scroll"):
             yield Static(
@@ -1045,11 +1090,11 @@ class FindingsScreen(Screen[None]):
             id="triage_reason",
         )
         with Horizontal(classes="triage-row"):
-            yield Button("Confirm Secret", id="mark_confirmed")
-            yield Button("False Positive", id="mark_fp")
-            yield Button("Accepted Risk", id="mark_ar")
+            yield Button("Confirm", id="mark_confirmed")
+            yield Button("False Pos.", id="mark_fp")
+            yield Button("Accept Risk", id="mark_ar")
             yield Button("Resolved", id="mark_resolved")
-            yield Button("Tech Details (t)", id="toggle_tech")
+            yield Button("Details (t)", id="toggle_tech")
             yield Button("Back", id="go_back")
         yield Static("", id="triage_status", classes="compact-status", markup=False)
         yield Footer()
@@ -1827,19 +1872,29 @@ class HomeScreen(Screen[None]):
                     )
                     yield Static("\nCLI EQUIVALENTS", classes="accent")
                     yield Static(
-                        "sentinel scan .              Scan working tree\n"
-                        "sentinel scan . --staged     Scan exact Git index\n"
-                        "sentinel scan . --history    Include commit history\n"
-                        "sentinel report . -f html    Export redacted report\n"
-                        "sentinel rules list          Inspect loaded rules\n"
-                        "sentinel docs                Search concepts offline\n",
+                        "sentinel scan .           working tree\n"
+                        "sentinel scan . --staged  Git index\n"
+                        "sentinel scan . --history commit history\n"
+                        "sentinel report . -f html export report\n"
+                        "sentinel rules list       18 YAML rules\n"
+                        "sentinel docs             offline guides\n",
                         classes="muted",
                         markup=False,
                     )
         yield Footer()
 
     def on_mount(self) -> None:
+        self._apply_responsive_layout()
         self._refresh_home_status()
+
+    def on_resize(self) -> None:
+        self._apply_responsive_layout()
+
+    def _apply_responsive_layout(self) -> None:
+        if self.size.width and self.size.width < 108:
+            self.add_class("narrow")
+        else:
+            self.remove_class("narrow")
 
     def on_screen_resume(self) -> None:
         self._refresh_home_status()

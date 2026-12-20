@@ -34,3 +34,12 @@ All planned core phases are implemented, verified locally, and committed on `mai
 - **Historical exposure & CLI/TUI:** Classified `HISTORICAL_DELETED` / `REAPPEARED` / `CURRENT_AND_HISTORICAL` with `UNVERIFIED` revocation notes, added conflicting-flag and fail-closed CLI guards, removed duplicate TUI `Header`, added background workers, Scan History table, expanded Findings Inspector (`Findings` / `Historical Deleted` tabs + custom-reason triage), and `sanitize_report_basename()` traversal checks.
 - **Verification:** `58 passed, 1 warning in 17.71s`; self-scans `apps` (32/32) and `packages` (20/20) exit `0` with 0 findings; benchmark 10/10 exact hits (actionable F1 `1.0`).
 - **Known limitations:** Windows uses NTFS ACLs instead of POSIX `0o600`; revocation status stays `UNVERIFIED` offline; history diff multiline detection covers PEM blocks; `ScanScreen` bottom buttons scroll slightly past row 40 on smaller terminals.
+
+## Phase 7 - Real-World Tuning, ACL Hardening & Narrow-Terminal Polish (Complete)
+
+- **Windows ACL hardening:** Added best-effort `_restrict_key_file_permissions()` (`icacls` user-only `(R,W)`, `shell=False`) for `.sentinel/fingerprint.key` on Windows alongside POSIX `0o600`.
+- **Full hunk multiline Git history scanning:** Upgraded `analyze_git_history()` to buffer contiguous same-change-type diff lines (200 lines / 20 KB cap) and scan them with `scanner.scan_text()`.
+- **Smart placeholder demotion:** Added targeted `^(test|testing|demo)[_-][a-z0-9_-]*(key|token|secret|password|pass|salt|value|val|cred|id)$` pattern in `rules/exclusions/defaults.yaml` (lowers confidence to `LOW` without hiding findings).
+- **Narrow-window TUI responsiveness:** Split `FindingsScreen` filter buttons into 2 compact rows, tightened triage button labels, compacted `HomeScreen` CLI equivalents, and added `on_resize` `.narrow` vertical stacking below 108 cols.
+- **CLI & docs cleanup:** Fixed remaining `?` dash in CLI deleted-history table title, validated SENTINEL live on `BorderLess` (4 deleted history placeholders verified, `.env.local` properly ignored), expanded `README.md` with badges/guides, and switched tree diagram to pure ASCII.
+- **Verification (Phase 7):** `62 passed, 1 warning in 19.96s` (harmless `StarletteDeprecationWarning`); self-scans `apps` (32/32) and `packages` (20/20) exit `0` with 0 findings; benchmark `10/10` exact hits (`0.0635s`, actionable F1 `1.0`).

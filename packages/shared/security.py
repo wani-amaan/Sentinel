@@ -7,6 +7,7 @@ import hmac
 import json
 import logging
 import os
+import subprocess
 from pathlib import Path
 import secrets
 import threading
@@ -197,6 +198,7 @@ def _write_key_file_atomic(key_path: Path, key_bytes: bytes) -> None:
             # Windows ACLs govern user-scoped permissions outside POSIX mode bits.
             pass
         os.replace(tmp_path, key_path)
+        _restrict_key_file_permissions(key_path)
     except OSError as exc:
         try:
             if tmp_path.exists():
@@ -206,6 +208,38 @@ def _write_key_file_atomic(key_path: Path, key_bytes: bytes) -> None:
         raise FingerprintKeyError(
             f"Unable to securely persist fingerprint key at '{key_path}': {exc}"
         ) from exc
+
+
+def _restrict_key_file_permissions(key_path: Path) -> None:
+    """Restrict fingerprint key permissions to the current user (best-effort)."""
+    if os.name == "nt":
+        user = os.environ.get("USERNAME", "").strip()
+        domain = os.environ.get("USERDOMAIN", "").strip()
+        if not user:
+            return
+        principal = f"{domain}\\{user}" if domain else user
+        try:
+            subprocess.run(
+                [
+                    "icacls",
+                    str(key_path),
+                    "/inheritance:r",
+                    "/grant:r",
+                    f"{principal}:(R,W)",
+                ],
+                shell=False,
+                capture_output=True,
+                text=True,
+                timeout=5,
+                check=False,
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            return
+    else:
+        try:
+            os.chmod(key_path, 0o600)
+        except OSError:
+            return
 
 
 class FingerprintKeyManager:
