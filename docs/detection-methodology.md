@@ -1,23 +1,24 @@
 # Detection Methodology
 
-SENTINEL combines four complementary signals instead of relying on a single regex pass:
+SENTINEL combines multiple local signals rather than relying on raw regex matches alone:
 
-1. **Modular Signature Matching (`packages/detectors/rules.py`)**
-   YAML rules under `rules/providers/` and `rules/generic/` match provider-specific tokens, multiline private key blocks, database URLs, JWTs, bearer headers, and generic credential assignments. Lines over 20,000 characters are skipped safely to avoid pathological backtracking.
+1. **Signature Matching:** 18 modular YAML rules under `rules/providers/` and `rules/generic/` covering provider tokens, private keys, and generic secret assignments.
+2. **Shannon Entropy:** Scores character randomness to separate structured credentials from simple strings.
+3. **Context & Placeholder Analysis:** Evaluates variable names, benign qualifiers, test-path indicators, and placeholder patterns from `rules/exclusions/defaults.yaml`.
+   - Phase 7 added targeted demotion for `^(test|testing|demo)[_-][a-z0-9_-]*(key|token|secret|password|pass|salt|value|val|cred|id)$` (e.g., `test-gemini-key`, `test-salt-value`).
+   - Placeholder indicators **lower confidence to `LOW`** instead of silently hiding findings, so real keys accidentally committed in tests remain reviewable.
+4. **Python AST Inspection:** Analyzes Python assignments/literals directly during working-tree and staged-index scans.
+5. **Multiline Analysis:** Full multiline analysis runs on working-tree files and staged index blobs. In Git history diffs, `analyze_git_history()` buffers contiguous same-change-type diff hunks (up to 200 lines / 20 KB per flush) and scans each block via `scanner.scan_text()` (covering PEM blocks and general multiline secrets).
 
-2. **Shannon Entropy Analysis (`packages/detectors/entropy.py`)**
-   Measures character randomness in bits per character alongside charset classification (`hex`, `base64`, `alphanumeric`, `other`). Short strings (< 20 chars) carry an explicit short-sample caveat rather than inflated certainty.
+## Exposure Lifecycle Classification
 
-3. **Context Analysis (`packages/detectors/context.py`)**
-   Inspects variable names, comments, environment-variable references (`os.environ`, `getenv`), test/doc paths, and placeholder patterns. Weak context lowers confidence without silently deleting the finding.
+Every finding and historical exposure is classified via `ExposureStatus`:
 
-4. **Python AST Analysis (`packages/detectors/python_ast.py`)**
-   Uses Python's standard-library `ast` module (never executing target code) to catch assignments, annotated assignments, nested dicts, keyword arguments, and concatenated string literals. Syntax errors are handled gracefully.
+- `current_only`: Present in current working tree only.
+- `current_and_historical`: Present in both working tree and past Git commits.
+- `historical_deleted`: Removed from current working tree, still present in Git history.
+- `reappeared`: Previously removed, then reintroduced in a later commit.
+- `staged_index`: Present in the exact Git index staged for commit.
+- `unstaged_diff`: Present in unstaged working-tree diff only.
 
-## Correlation & No Silent Suppression
-
-When multiple detectors flag the same span, `SentinelScanner` correlates signals into a single finding, prefers more specific provider rules over generic patterns, assigns an honest confidence level (`high`, `medium`, `low`), and preserves low-confidence or placeholder matches so reviewers remain in control.
-
-## Git Historical Exposure
-
-Removing a secret from the working tree does **not** erase it from Git history or revoke it at the provider. `packages/git_analysis/forensics.py` streams `git log` output with `shell=False`, records first/latest seen commits, tracks deletions and reappearances, checks containing branches, and explicitly flags that historical exposure requires credential rotation.
+**Important:** Deleting a secret from code never removes it from Git history and **does NOT revoke** a leaked credential. Because SENTINEL operates offline with zero uploads, revocation status is always reported as `UNVERIFIED`.

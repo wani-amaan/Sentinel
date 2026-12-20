@@ -1,35 +1,57 @@
-# CLI and Interactive TUI
+# CLI and Interactive TUI Reference
 
-Run `sentinel` inside `.venv` (or activate `.\.venv\Scripts\Activate.ps1`):
+SENTINEL is terminal-based and ships two interfaces powered by the exact same engine, YAML rules, HMAC keys, and SQLite history database:
 
-    .\.venv\Scripts\sentinel.exe
+- **Interactive TUI** (Textual, runs inside your terminal): launch with ```sentinel``` (no subcommand).
+- **Scriptable CLI** (Typer + Rich): pass explicit subcommands for plain output, scripts, and CI.
 
-Running `sentinel` with no arguments in an interactive terminal launches the Textual TUI workspace (home screen, 6-step skippable onboarding, live scan screen with cancellation, findings review with progressive disclosure `t`, rule browser, searchable docs, report exports, and `?` shortcut reference).
+## Interactive TUI Screens
 
-## Core CLI Commands
+| Key | Screen | Capabilities |
+| --- | --- | --- |
+| `s` | Scan Repository & Persistent History | Working tree, exact Git index, and full Git history scans on background worker threads with live progress, reliable cancellation, button lockout/restoration, and persistent Scan History table (`.sentinel/sentinel.db`). |
+| `f` | Findings & Exposure Inspector | Search box, 2-row compact filter bar (`Findings` / `Historical Deleted` / `Hide Suppressed` and `All` / `Critical` / `High` / `Medium` / `Low`), detection methods, confidence heuristic note, redacted snippet, commit timeline, related fingerprints, and custom-reason triage (`Confirm`, `False Pos.`, `Accept Risk`, `Resolved`). |
+| `d` | Built-in Documentation | 14 offline security concept guides. |
+| `r` | Rules Explorer | Browse all 18 loaded YAML detection rules. |
+| `e` | Export Redacted Report | Export HTML, Markdown, JSON, or SARIF with `sanitize_report_basename()` traversal protection. |
+| `o` | First-Run Onboarding | 6-step skippable walkthrough. |
+| `?` | Keyboard Shortcuts | Centered shortcut modal (`Esc` closes). |
+| `q` | Quit | Exit safely. |
 
-    sentinel scan .
-    sentinel scan . --staged --fail-on high
-    sentinel scan . --history --max-commits 500
-    sentinel scan . --format sarif --output sentinel-report.sarif
-    sentinel scan . --baseline .sentinel/baseline.json
+### Terminal Display & Responsiveness
 
-    sentinel report . --format html --output sentinel-report.html
-    sentinel baseline create . --output .sentinel/baseline.json
-    sentinel baseline show .sentinel/baseline.json
+- Single brand bar (no duplicate header), `NO_COLOR` CSS support, high-contrast forest-green DataTable cursor, and matching sage-green/gray scrollbars.
+- `HomeScreen` automatically stacks vertically into `.narrow` compact mode below 108 columns, and `FindingsScreen` uses a 2-row filter bar so narrow terminals (~80-95 cols) remain usable.
+- On Windows PowerShell 5.1, CLI panel/table titles use pure ASCII `-` separators to avoid `?` glyph issues.
 
-    sentinel rules list
-    sentinel rules show aws.access_key_id
+## Scriptable CLI Commands
 
-    sentinel docs
-    sentinel docs shannon_entropy
-    sentinel help scan
-    sentinel doctor
-    sentinel config
-    sentinel tui
+```bash
+# Scans (mutually exclusive: choose one of --staged, --unstaged, or --history)
+sentinel scan <target>
+sentinel scan <target> --staged
+sentinel scan <target> --unstaged
+sentinel scan <target> --history --max-commits 200
+sentinel scan <target> --fail-on high --baseline .sentinel/baseline.json
+sentinel scan <target> --include-suppressed --no-ast --format json
+
+# Reports
+sentinel report <target> --format html --output sentinel-report.html
+sentinel report <target> --format markdown --output sentinel-report.md
+sentinel report <target> --format json --output sentinel-report.json
+sentinel report <target> --format sarif --output sentinel.sarif
+sentinel report <target> --history --format html --output audit-history.html
+
+# Baselines, rules, and offline docs
+sentinel baseline create <target> --reason "Reviewed synthetic fixtures" --reviewed-by "name"
+sentinel baseline show .sentinel/baseline.json
+sentinel rules list
+sentinel docs
+sentinel docs false_positives
+```
 
 ## Exit Codes
 
-- `0` — Scan completed with no findings at or above `--fail-on`.
-- `1` — Findings at or above `--fail-on` detected.
-- `2` — Operational or usage error (invalid path, unreadable repository, etc.).
+- `0`: Clean scan or below `--fail-on` threshold.
+- `1`: Findings met or exceeded `--fail-on`.
+- `2`: Usage or fail-closed safety error (conflicting flags, missing/corrupt HMAC key with populated baseline, invalid/corrupt baseline, or Git error).

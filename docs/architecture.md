@@ -1,40 +1,31 @@
 # SENTINEL Architecture
 
-SENTINEL is a local-first, modular secret detection and exposure intelligence platform. All core scanning, redaction, fingerprinting, Git analysis, reporting, and education logic lives in pure Python packages under `packages/`, decoupled from every user interface under `apps/`.
+SENTINEL follows a modular, local-first, layered architecture where core `packages/*` remain pure Python (stdlib + `PyYAML`).
 
-## Repository Layout
+## Layers
 
-    packages/
-      shared/          Data models, enums, redaction, HMAC-SHA256 fingerprinting
-      detectors/       YAML signature loader, Shannon entropy, context analysis, Python AST
-      engine/          Safe filesystem traversal, multi-signal correlation, dedup, cancellation
-      git_analysis/    Non-shell Git diff & history forensics, branch/deletion tracking
-      intelligence/    HMAC baseline store & built-in educational docs catalog
-      reporting/       JSON, SARIF 2.1.0, Markdown, and HTML-escaped offline exporters
-      integrations/    Safe, non-destructive Git pre-commit hook helper
+```text
+Sentinel/
+|-- apps/
+|   |-- cli/              # Typer + Rich CLI (`sentinel` subcommands)
+|   |-- tui/              # Textual TUI (default `sentinel`, background workers)
+|   |-- api/              # FastAPI + SQLAlchemy 2.x + Alembic (optional, schema shared 1:1)
+|   `-- web/              # Next.js 16 frontend (optional, untouched in Phases 6-7)
+`-- packages/
+    |-- shared/           # Models, ExposureStatus, summary invariants, HMAC key manager
+    |-- detectors/        # YAML rule loader, signatures, entropy, context, Python AST
+    |-- engine/           # Multi-signal SentinelScanner orchestrator
+    |-- git_analysis/     # True Git index scanner, diff scanner, history forensics
+    |-- intelligence/     # BaselineStore, SQLite ScanHistoryStore, 14 offline docs, guidance
+    |-- reporting/        # Redacted HTML, Markdown, JSON, SARIF 2.1.0 exporters
+    `-- integrations/     # Safe non-destructive Git pre-commit hook helper
+```
 
-    apps/
-      cli/             Discoverable Typer + Rich CLI and structured help catalog
-      tui/             Interactive Textual workspace with onboarding & progressive disclosure
-      api/             FastAPI + SQLAlchemy 2.x + Alembic SQLite backend
-      web/             Next.js 16 + React + TypeScript + Tailwind editorial console
+## Key Trust & Consistency Invariants
 
-    rules/
-      providers/       Modular provider & private-key YAML rules
-      generic/         Generic credential assignment, URL, JWT, and bearer rules
-      exclusions/      Default directory, extension, placeholder, and test-path policies
-
-    scripts/
-      benchmark.py     Synthetic runtime-assembled accuracy and throughput benchmark
-
-    tests/
-      unit/            Fast unit tests across core detectors, security, and integrations
-      integration/     Scanner, Git forensics, CLI, API, migrations, and security regressions
-
-## Privacy & Security Boundaries
-
-- No raw secrets are persisted in findings, baselines, SQLite databases, logs, or exported reports.
-- Deduplication and baseline tracking use domain-separated keyed HMAC-SHA256 fingerprints (`sentinel:v1:`).
-- Git subprocesses execute exclusively with argument lists and `shell=False`.
-- Filesystem scanning enforces `follow_symlinks=False`, null-byte binary skipping, file size limits, and path-traversal guards.
-- HTML reports escape all untrusted repository strings via `html.escape(..., quote=True)`.
+1. **No Raw Secret Storage:** Findings store redacted snippets and domain-separated HMAC-SHA256 fingerprints only.
+2. **Single-Source Summary Integrity:** `count_findings_by_severity()`, `recompute_scan_summary()`, and `rebuild_scan_result()` in `packages/shared/models.py` guarantee displayed counts always match actual loaded findings across scans, baseline suppression, and SQLite reload.
+3. **True Git Index Scanning:** `scan_git_index()` inspects exact staged blobs via `git diff --cached --name-status -z --find-renames`, `git cat-file -s :<path>`, and `git show :<path>` (NUL-safe, `shell=False`, binary/size guarded).
+4. **Shared SQLite Persistence:** `ScanHistoryStore` (`packages/intelligence/history_store.py`) uses stdlib `sqlite3` against `.sentinel/sentinel.db`, matching `apps/api/database.py` 1:1 across all 5 tables (`repositories`, `scans`, `findings`, `git_exposures`, `settings`) with foreign keys enabled and parameterized queries.
+5. **Fail-Closed Key & Baseline Handling:** `FingerprintKeyManager` redacts key material in `repr`/`str`, writes atomically (`0o600` POSIX + best-effort Windows `icacls` user-only `(R,W)`), rejects corrupt/empty/symlink/directory files, and refuses to silently regenerate a key when `baseline.json` has entries. `BaselineStore.load()` raises `BaselineLoadError` on empty/corrupt/invalid files.
+6. **Safe Filename Exports:** `sanitize_report_basename()` blocks path traversal (`..`, `/`, `\`), invalid characters, and Windows reserved device names.

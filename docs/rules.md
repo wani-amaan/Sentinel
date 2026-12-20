@@ -29,3 +29,11 @@ Inspect any rule interactively via the CLI:
     .\.venv\Scripts\sentinel.exe rules show aws.access_key_id
 
 Or browse them inside the TUI **Rules** view and Web Console **Policies** page.
+
+## Phase 7 Placeholder Policy Note
+
+All 18 YAML detection rules remain active. `rules/exclusions/defaults.yaml` now also includes:
+
+- `(?i)^(test|testing|demo)[_-][a-z0-9_-]*(key|token|secret|password|pass|salt|value|val|cred|id)$`
+
+This lowers confidence to `LOW` for obvious mock/test values (such as `test-gemini-key` and `test-salt-value`) without suppressing or hiding findings.

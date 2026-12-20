@@ -29,3 +29,7 @@ A ready-to-copy template lives at `docs/integrations/gitlab-ci.yml`.
     uninstall_pre_commit_hook(".")
 
 Existing custom hooks are never overwritten unless `force=True`, and unmanaged hooks are never deleted.
+
+## Phase 6-7 Verification Note
+
+CI continues to scan `apps` and `packages` separately (avoiding self-matches on `rules/providers/private_keys.yaml` and synthetic `tests/` fixtures). The CLI now rejects conflicting flags (`--staged`/`--unstaged`/`--history`) and fails closed with exit code `2` on missing/corrupt HMAC keys (when a baseline exists) or corrupt baselines.

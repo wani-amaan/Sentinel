@@ -23,3 +23,7 @@ CORS is restricted to `http://localhost:3000` and `http://127.0.0.1:3000`. Data 
 - `GET /api/docs` / `GET /api/docs/{topic_id}` — Searchable built-in security concepts and operational guides.
 - `GET /api/reports/{scan_id}?format=html|markdown|json|sarif` — Export redacted report.
 - `GET /api/settings` / `PUT /api/settings/{key}` — Persist UI theme, default thresholds, and scan options.
+
+## Shared SQLite Schema Compatibility (Phase 6)
+
+`apps/api/` and `apps/api/database.py` were kept intact without schema changes. The CLI/TUI `ScanHistoryStore` (`packages/intelligence/history_store.py`) writes directly to the exact same 5-table `.sentinel/sentinel.db` schema (`repositories`, `scans`, `findings`, `git_exposures`, `settings`), verified against SQLAlchemy ORM models in `tests/integration/test_phase6_trust_and_tui.py`.
