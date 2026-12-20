@@ -7,7 +7,7 @@
 **Local-first secret detection, Git exposure forensics, and guided remediation - with zero code uploads.**
 
 [![CI](https://github.com/wani-amaan/Sentinel/actions/workflows/sentinel.yml/badge.svg)](https://github.com/wani-amaan/Sentinel/actions/workflows/sentinel.yml)
-[![Tests](https://img.shields.io/badge/tests-62%20passed-1b5e43)](tests/)
+[![Tests](https://img.shields.io/badge/tests-63%20passed-1b5e43)](tests/)
 [![Rules](https://img.shields.io/badge/YAML%20rules-18-1b5e43)](docs/rules.md)
 [![Python](https://img.shields.io/badge/python-3.14%20tested-3776AB?logo=python&logoColor=white)](pyproject.toml)
 [![Privacy](https://img.shields.io/badge/privacy-local--first%20%7C%20zero%20uploads-1b5e43)](#security--privacy-model)
@@ -249,7 +249,7 @@ Sentinel/
 |   `-- exclusions/       # Exclusion and placeholder policies (`defaults.yaml`)
 |-- docs/                 # Detailed rule catalog & reference documentation
 |-- scripts/              # Synthetic benchmark (`scripts/benchmark.py`)
-|-- tests/                # Unit and integration test suites (62 tests)
+|-- tests/                # Unit and integration test suites (63 tests)
 |-- .github/workflows/    # CI workflow (`sentinel.yml`)
 |-- .pre-commit-hooks.yaml
 |-- PROJECT_STATUS.md     # Phase-by-phase progress & verification log
@@ -264,7 +264,7 @@ All metrics below are from actual local verification runs (Python `3.14.2`, Wind
 
 | Check | Command | Actual Result |
 | --- | --- | --- |
-| Test suite | `.\.venv\Scripts\python.exe -m pytest -v` | **62 passed**, 1 harmless warning (`StarletteDeprecationWarning`) in `19.96s` |
+| Test suite | `.\.venv\Scripts\python.exe -m pytest -v` | **63 passed**, 1 harmless warning (`StarletteDeprecationWarning`) in `21.95s` |
 | Self-scan (`apps/`) | `.\.venv\Scripts\sentinel.exe scan apps --fail-on high` | **32/32** files scanned, **0** findings, exit code `0` (`0.246s`) |
 | Self-scan (`packages/`) | `.\.venv\Scripts\sentinel.exe scan packages --fail-on high` | **20/20** files scanned, **0** findings, exit code `0` (`0.162s`) |
 | Synthetic benchmark | `.\.venv\Scripts\python.exe scripts/benchmark.py` | **18 files** (10 pos, 8 neg) in `0.0635s` (`283.65 files/s`), **10/10** exact rule hits |
@@ -296,7 +296,7 @@ Benchmark scoring breakdown:
 
 - **Offline revocation status:** Offline operation cannot contact cloud/API providers, so credential revocation status is always reported as `UNVERIFIED` by design (zero-upload guarantee).
 - **Windows ACL enforcement:** On Windows, `.sentinel/fingerprint.key` applies best-effort user-only NTFS ACLs via `icacls` (`(R,W)`); restricted corporate environments that block `icacls` fall back to default user-directory permissions.
-- **Large history hunks:** Multiline scanning in Git history buffers contiguous same-change-type diff hunks up to 200 lines / 20 KB per flush to keep scans fast and bounded.
+- **Large history hunks:** Multiline scanning in Git history buffers contiguous same-change-type diff hunks in streaming chunks of 2,000 lines / 256 KB with an 80-line overlap (up to 16 KB) on mid-hunk flushes so large commits never split a multiline secret to keep scans fast and bounded.
 - **Conservative placeholder matching:** Common mock prefixes (including `test-*-key`, `demo-*-token`, `your-*`, `replace-with-*`) are demoted to `LOW` confidence rather than silently suppressed, so real leaked keys inside test files can never hide.
 
 ---

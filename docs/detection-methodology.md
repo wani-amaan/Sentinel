@@ -8,7 +8,7 @@ SENTINEL combines multiple local signals rather than relying on raw regex matche
    - Phase 7 added targeted demotion for `^(test|testing|demo)[_-][a-z0-9_-]*(key|token|secret|password|pass|salt|value|val|cred|id)$` (e.g., `test-gemini-key`, `test-salt-value`).
    - Placeholder indicators **lower confidence to `LOW`** instead of silently hiding findings, so real keys accidentally committed in tests remain reviewable.
 4. **Python AST Inspection:** Analyzes Python assignments/literals directly during working-tree and staged-index scans.
-5. **Multiline Analysis:** Full multiline analysis runs on working-tree files and staged index blobs. In Git history diffs, `analyze_git_history()` buffers contiguous same-change-type diff hunks (up to 200 lines / 20 KB per flush) and scans each block via `scanner.scan_text()` (covering PEM blocks and general multiline secrets).
+5. **Multiline Analysis:** Full multiline analysis runs on working-tree files and staged index blobs. In Git history diffs, `analyze_git_history()` buffers contiguous same-change-type diff hunks (in streaming chunks of 2,000 lines / 256 KB with an 80-line overlap (up to 16 KB) on mid-hunk flushes so large commits never split a multiline secret) and scans each block via `scanner.scan_text()` (covering PEM blocks and general multiline secrets).
 
 ## Exposure Lifecycle Classification
 

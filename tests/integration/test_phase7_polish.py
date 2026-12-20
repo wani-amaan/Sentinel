@@ -110,3 +110,35 @@ def test_tui_narrow_80x30_renders_cleanly(tmp_path: Path) -> None:
                 assert app.screen.query_one(bid, Button) is not None
 
     asyncio.run(exercise())
+
+
+def test_git_history_catches_secret_straddling_chunk_boundary(tmp_path: Path) -> None:
+    repo = tmp_path / "big_repo"
+    repo.mkdir()
+    _git(repo, "init")
+    _git(repo, "config", "user.name", "Sentinel Test")
+    _git(repo, "config", "user.email", "test@example.invalid")
+    (repo / "README.md").write_text("# init\n", encoding="utf-8")
+    _git(repo, "add", "README.md")
+    _git(repo, "commit", "-m", "init")
+
+    # Place a multiline PEM strictly straddling the 2,000-line chunk flush boundary.
+    padding_before = "".join(f"LINE_{i} = {i}\n" for i in range(1, 1999))
+    hdr = "-----BEGIN " + "PRIVATE KEY-----"
+    body = "MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC7test\n" * 6
+    ftr = "-----END " + "PRIVATE KEY-----"
+    padding_after = "".join(f"AFTER_{i} = {i}\n" for i in range(1, 100))
+
+    big_file = repo / "big.py"
+    big_file.write_text(f"{padding_before}PEM = \"\"\"\n{hdr}\n{body}{ftr}\n\"\"\"\n{padding_after}", encoding="utf-8")
+    _git(repo, "add", "big.py")
+    _git(repo, "commit", "-m", "add large file with boundary-straddling pem")
+
+    big_file.unlink()
+    _git(repo, "add", "-u")
+    _git(repo, "commit", "-m", "remove large file")
+
+    scanner = SentinelScanner(key_manager=FingerprintKeyManager.load_or_create(repo / ".sentinel"))
+    hist = analyze_git_history(scanner, repo, working_tree_fingerprints=set())
+    assert len(hist.exposures) >= 1
+    assert any(e.was_deleted for e in hist.exposures)

@@ -18,9 +18,9 @@
 
 ## Latest Verified Results (Phase 7)
 
-- **Pytest suite:** **62 passed**, 1 harmless warning (`StarletteDeprecationWarning`) in `19.96s` (Python `3.14.2`, pytest `9.2.0`).
+- **Pytest suite:** **63 passed**, 1 harmless warning (`StarletteDeprecationWarning`) in `21.95s` (Python `3.14.2`, pytest `9.2.0`).
   - Includes `tests/integration/test_phase6_trust_and_tui.py` (10 tests: summary invariants, HMAC key redaction & no silent regen, corrupt baseline errors, SQLite restart persistence + SQLAlchemy schema match, `scan_git_index` edge cases, Git history deleted/reappeared classification, `suggest_next_actions`, `sanitize_report_basename`, CLI conflicting flags & missing key exit 2, and Textual Pilot end-to-end flow).
-  - Includes `tests/integration/test_phase7_polish.py` (4 tests: `test-*-key` placeholder demotion without hiding, safe Windows ACL helper, contiguous added-hunk multiline Git history scan, and narrow `80x30` TUI rendering).
+  - Includes `tests/integration/test_phase7_polish.py` (5 tests: `test-*-key` placeholder demotion without hiding, safe Windows ACL helper, contiguous added-hunk multiline Git history scan, and narrow `80x30` TUI rendering).
 - **Self-scans:**
   - `apps/`: **32/32** files scanned, **0** findings, exit code `0` (`0.246s`).
   - `packages/`: **20/20** files scanned, **0** findings, exit code `0` (`0.162s`).

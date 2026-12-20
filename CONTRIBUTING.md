@@ -25,6 +25,6 @@
 
 - Keep core `packages/*` dependency-free beyond stdlib and `PyYAML`.
 - Never commit real credentials or local `.sentinel/` state files (`.sentinel/fingerprint.key`, `.sentinel/sentinel.db`).
-- Run `pytest -v` (currently 62 tests), `sentinel scan apps --fail-on high`, `sentinel scan packages --fail-on high`, and `scripts/benchmark.py` before pushing.
+- Run `pytest -v` (currently 63 tests), `sentinel scan apps --fail-on high`, `sentinel scan packages --fail-on high`, and `scripts/benchmark.py` before pushing.
 - Assemble synthetic secrets dynamically in tests/benchmarks so push protection stays clean.
 - Use pure ASCII characters in PowerShell-generated Markdown/CLI titles to avoid Windows codepage `?` artifacts.

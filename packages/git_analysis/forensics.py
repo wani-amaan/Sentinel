@@ -535,13 +535,30 @@ def analyze_git_history(
                     )
                 )
 
-    def flush_pem_buffer() -> None:
+    max_hunk_lines = 2_000
+    max_hunk_bytes = 256_000
+    overlap_lines = 80
+    overlap_max_bytes = 16_000
+
+    def flush_pem_buffer(keep_overlap: bool = False) -> None:
         nonlocal pem_buffer_type, pem_buffer_lines
         if pem_buffer_type and pem_buffer_lines and current_file:
             block = "\n".join(pem_buffer_lines)
-            if len(block) <= 20_000:
+            if len(block) <= (max_hunk_bytes + overlap_max_bytes + 60_000):
                 found, _ = scanner.scan_text(block, current_file)
                 record_findings(found, pem_buffer_type)
+            if keep_overlap:
+                tail: list[str] = []
+                tail_bytes = 0
+                for item in reversed(pem_buffer_lines[-overlap_lines:]):
+                    add_len = len(item) + 1
+                    if tail and tail_bytes + add_len > overlap_max_bytes:
+                        break
+                    tail.append(item)
+                    tail_bytes += add_len
+                if tail and len(tail) < len(pem_buffer_lines):
+                    pem_buffer_lines = list(reversed(tail))
+                    return
         pem_buffer_type = None
         pem_buffer_lines = []
 
@@ -549,19 +566,19 @@ def analyze_git_history(
         nonlocal pem_buffer_type, pem_buffer_lines
         if current_commit is None or not current_file:
             return
-        if len(text) > 10_000:
-            flush_pem_buffer()
+        if len(text) > 50_000:
+            flush_pem_buffer(keep_overlap=False)
             return
         # Buffer contiguous same-change-type diff lines (PEM + general multiline secrets).
         if pem_buffer_type is not None and pem_buffer_type != change_type:
-            flush_pem_buffer()
+            flush_pem_buffer(keep_overlap=False)
         current_size = sum(len(x) + 1 for x in pem_buffer_lines)
-        if len(pem_buffer_lines) >= 200 or (current_size + len(text)) > 20_000:
-            flush_pem_buffer()
+        if len(pem_buffer_lines) >= max_hunk_lines or (current_size + len(text)) > max_hunk_bytes:
+            flush_pem_buffer(keep_overlap=True)
         pem_buffer_type = change_type
         pem_buffer_lines.append(text)
         if _PEM_END_RE.search(text):
-            flush_pem_buffer()
+            flush_pem_buffer(keep_overlap=False)
 
     proc = subprocess.Popen(
         cmd,
