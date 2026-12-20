@@ -8,10 +8,16 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 import json
+import os
 from pathlib import Path
+import secrets
 from typing import Iterable
 
 from sentinel_shared.models import Finding, FindingStatus, utc_now_iso
+
+
+class BaselineLoadError(RuntimeError):
+    """Raised when an existing baseline file cannot be safely parsed."""
 
 
 _SUPPRESSING_STATUSES = frozenset(
@@ -48,6 +54,8 @@ class BaselineEntry:
 
     @classmethod
     def from_dict(cls, data: dict[str, str]) -> BaselineEntry:
+        if not isinstance(data, dict):
+            raise ValueError("Baseline entry must be a JSON object.")
         return cls(
             fingerprint=str(data["fingerprint"]),
             rule_id=str(data["rule_id"]),
@@ -164,7 +172,18 @@ class BaselineStore:
             "generated_at": utc_now_iso(),
             "entries": [e.to_dict() for e in self.entries],
         }
-        dest.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+        serialized = json.dumps(payload, indent=2) + "\n"
+        tmp_path = dest.parent / f".{dest.name}.tmp.{os.getpid()}.{secrets.token_hex(4)}"
+        try:
+            tmp_path.write_text(serialized, encoding="utf-8")
+            os.replace(tmp_path, dest)
+        except OSError:
+            try:
+                if tmp_path.exists():
+                    tmp_path.unlink()
+            except OSError:
+                pass
+            raise
         return dest
 
     @classmethod
@@ -172,6 +191,38 @@ class BaselineStore:
         src = Path(path)
         if not src.exists():
             return cls()
-        data = json.loads(src.read_text(encoding="utf-8"))
+        try:
+            raw_text = src.read_text(encoding="utf-8")
+        except OSError as exc:
+            raise BaselineLoadError(
+                f"Unable to read baseline file '{src}': {exc}"
+            ) from exc
+        if not raw_text.strip():
+            raise BaselineLoadError(
+                f"Baseline file '{src}' is empty. Restore it or remove it explicitly."
+            )
+        try:
+            data = json.loads(raw_text)
+        except (json.JSONDecodeError, ValueError) as exc:
+            raise BaselineLoadError(
+                f"Baseline file '{src}' contains invalid JSON: {exc}. "
+                "SENTINEL will not silently overwrite it."
+            ) from exc
+        if not isinstance(data, dict):
+            raise BaselineLoadError(
+                f"Baseline file '{src}' must contain a JSON object at the top level."
+            )
         raw_entries = data.get("entries", [])
-        return cls(BaselineEntry.from_dict(item) for item in raw_entries)
+        if not isinstance(raw_entries, list):
+            raise BaselineLoadError(
+                f"Baseline file '{src}' has an invalid 'entries' section (expected a list)."
+            )
+        parsed: list[BaselineEntry] = []
+        for idx, item in enumerate(raw_entries):
+            try:
+                parsed.append(BaselineEntry.from_dict(item))
+            except (KeyError, TypeError, ValueError) as exc:
+                raise BaselineLoadError(
+                    f"Baseline file '{src}' has an invalid entry at index {idx}: {exc}."
+                ) from exc
+        return cls(parsed)

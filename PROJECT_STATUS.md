@@ -24,3 +24,13 @@ All planned core phases are implemented, verified locally, and committed on `mai
 
 - `StarletteDeprecationWarning`: `fastapi.testclient` prefers `httpx2` over `httpx` in the test environment (harmless warning).
 - Scanning the entire repo root flags the regex pattern definitions in `rules/providers/private_keys.yaml` and synthetic strings inside `tests/` and `scripts/benchmark.py`. CI scans `apps` and `packages` directly.
+
+## Phase 6 - Trust, Forensics, Persistence & TUI Hardening (Complete)
+
+- **Summary invariant:** Added `ExposureStatus`, `count_findings_by_severity()`, `recompute_scan_summary()`, and `rebuild_scan_result()` to prevent stale severity counts.
+- **True Git index scanning:** Added `scan_git_index()` inspecting exact staged blobs via `git diff --cached --name-status -z --find-renames` and `git show :<path>`, wrapping `scan_text()` errors in `ScanError`.
+- **Persistent SQLite scan history:** Added stdlib `sqlite3` `ScanHistoryStore` matching `apps/api/database.py` schema 1:1 (5 tables, foreign keys on, parameterized queries, no raw secrets).
+- **HMAC key & baseline safety:** Hardened `FingerprintKeyManager` (redacted repr/str, atomic `0o600` write, corrupt/empty checks, refuses silent regeneration when baseline entries exist) and strict `BaselineStore.load()` validation.
+- **Historical exposure & CLI/TUI:** Classified `HISTORICAL_DELETED` / `REAPPEARED` / `CURRENT_AND_HISTORICAL` with `UNVERIFIED` revocation notes, added conflicting-flag and fail-closed CLI guards, removed duplicate TUI `Header`, added background workers, Scan History table, expanded Findings Inspector (`Findings` / `Historical Deleted` tabs + custom-reason triage), and `sanitize_report_basename()` traversal checks.
+- **Verification:** `58 passed, 1 warning in 17.71s`; self-scans `apps` (32/32) and `packages` (20/20) exit `0` with 0 findings; benchmark 10/10 exact hits (actionable F1 `1.0`).
+- **Known limitations:** Windows uses NTFS ACLs instead of POSIX `0o600`; revocation status stays `UNVERIFIED` offline; history diff multiline detection covers PEM blocks; `ScanScreen` bottom buttons scroll slightly past row 40 on smaller terminals.

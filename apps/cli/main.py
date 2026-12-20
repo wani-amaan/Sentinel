@@ -22,9 +22,14 @@ from sentinel_git_analysis import (
     enrich_findings_with_history,
     is_git_repository,
     scan_git_diff,
+    scan_git_index,
 )
 from sentinel_intelligence import (
+    BaselineLoadError,
     BaselineStore,
+    HistoryStoreError,
+    ScanHistoryStore,
+    default_history_db_path,
     explain_finding_next_step,
     get_doc,
     list_docs,
@@ -33,11 +38,15 @@ from sentinel_intelligence import (
 )
 from sentinel_reporting import SupportedFormat, export_report
 from sentinel_shared import (
+    FingerprintKeyError,
     FingerprintKeyManager,
     SEVERITY_ORDER,
     ScanResult,
     ScanScope,
     Severity,
+    count_findings_by_severity,
+    find_repo_state_dir,
+    rebuild_scan_result,
 )
 
 
@@ -47,7 +56,7 @@ err_console = Console(stderr=True)
 app = typer.Typer(
     name="sentinel",
     help=(
-        "SENTINEL — Know what you've exposed. Local-first secret detection, "
+        "SENTINEL - Know what you've exposed. Local-first secret detection, "
         "repository security, and exposure intelligence. Run `sentinel` with "
         "no arguments to open the interactive terminal workspace."
     ),
@@ -72,7 +81,7 @@ _SEVERITY_STYLE = {
 def _print_non_interactive_intro() -> None:
     console.print(
         Panel.fit(
-            "[bold]SENTINEL[/bold] — Know what you've exposed.\n"
+            "[bold]SENTINEL[/bold] - Know what you've exposed.\n"
             "Detect. Understand. Prevent.\n\n"
             "Run in an interactive terminal to launch the guided TUI, or use:\n"
             "  sentinel scan .           Scan current directory\n"
@@ -111,11 +120,16 @@ def _start_tui(initial_path: Path, start_onboarding: bool) -> None:
 
 
 def _load_key_manager_for_target(target_path: Path) -> FingerprintKeyManager:
-    base_dir = target_path if target_path.is_dir() else target_path.parent
-    state_dir = base_dir / ".sentinel"
-    if (state_dir / "fingerprint.key").exists():
-        return FingerprintKeyManager.load_or_create(state_dir)
-    return FingerprintKeyManager.ephemeral()
+    state_dir = find_repo_state_dir(target_path)
+    return FingerprintKeyManager.load_or_create(state_dir, allow_create=True)
+
+
+def _persist_scan_best_effort(result: ScanResult, exposures=()) -> None:
+    try:
+        store = ScanHistoryStore(default_history_db_path(Path(result.target_path)))
+        store.save_scan(result, exposures=exposures)
+    except HistoryStoreError as exc:
+        err_console.print(f"[yellow]Warning:[/yellow] Could not save scan history: {exc}")
 
 
 def _should_fail(findings, fail_on: str) -> bool:
@@ -129,23 +143,36 @@ def _should_fail(findings, fail_on: str) -> bool:
     )
 
 
-def _render_findings_table(result: ScanResult, include_suppressed: bool) -> None:
+def _render_findings_table(
+    result: ScanResult,
+    include_suppressed: bool,
+    exposures=(),
+) -> None:
     s = result.summary
+    counts = count_findings_by_severity(result.findings)
+    historical_deleted = [
+        exp
+        for exp in exposures
+        if getattr(exp, "was_deleted", False) or not getattr(exp, "in_working_tree", True)
+    ]
     console.print(
         Panel(
             f"[bold]Target:[/bold] {result.target_path}\n"
             f"[bold]Scope:[/bold] {result.scope.value}   "
+            f"[bold]Completed:[/bold] {result.completed_at}   "
             f"[bold]Files scanned:[/bold] {s.files_scanned}/{s.files_discovered}   "
             f"[bold]Skipped (bin/size/excl):[/bold] "
             f"{s.files_skipped_binary}/{s.files_skipped_size}/{s.files_skipped_excluded}   "
             f"[bold]Elapsed:[/bold] {s.elapsed_seconds:.3f}s\n"
-            f"[bold]Findings:[/bold] {s.findings_count} "
-            f"(critical={s.findings_by_severity.get('critical', 0)}, "
-            f"high={s.findings_by_severity.get('high', 0)}, "
-            f"medium={s.findings_by_severity.get('medium', 0)}, "
-            f"low={s.findings_by_severity.get('low', 0)})",
-            title=f"SENTINEL Scan — {result.scan_id}",
-            border_style="green" if s.findings_count == 0 else "yellow",
+            f"[bold]Findings:[/bold] {len(result.findings)} "
+            f"(critical={counts.get('critical', 0)}, "
+            f"high={counts.get('high', 0)}, "
+            f"medium={counts.get('medium', 0)}, "
+            f"low={counts.get('low', 0)})   "
+            f"[bold]Historical exposures:[/bold] {len(exposures)} "
+            f"(deleted-in-history={len(historical_deleted)})",
+            title=f"SENTINEL Scan - {result.scan_id}",
+            border_style="green" if len(result.findings) == 0 and not historical_deleted else "yellow",
         )
     )
 
@@ -159,6 +186,7 @@ def _render_findings_table(result: ScanResult, include_suppressed: bool) -> None
         table.add_column("ID", style="dim", no_wrap=True)
         table.add_column("Severity", no_wrap=True)
         table.add_column("Confidence", no_wrap=True)
+        table.add_column("Exposure", no_wrap=True)
         table.add_column("Finding")
         table.add_column("Location")
         table.add_column("Redacted")
@@ -171,6 +199,7 @@ def _render_findings_table(result: ScanResult, include_suppressed: bool) -> None
                 f.finding_id,
                 f"[{style}]{f.severity.value.upper()}[/{style}]",
                 f.confidence.value,
+                f.effective_exposure_status().value,
                 f.title,
                 loc,
                 f.redacted_value,
@@ -180,7 +209,7 @@ def _render_findings_table(result: ScanResult, include_suppressed: bool) -> None
         top = visible[0]
         console.print(
             Panel(
-                f"[bold]{top.finding_id} — {top.title}[/bold]\n"
+                f"[bold]{top.finding_id} - {top.title}[/bold]\n"
                 f"{top.explanation}\n\n"
                 f"[bold]Next safe step:[/bold] {explain_finding_next_step(top)}",
                 title="Top Finding Context (run `sentinel` for full interactive inspection)",
@@ -188,12 +217,35 @@ def _render_findings_table(result: ScanResult, include_suppressed: bool) -> None
             )
         )
 
+    if historical_deleted:
+        hist_table = Table(
+            title=(
+                f"Deleted Historical Exposures ({len(historical_deleted)}) "
+                "? Still in Git History, NOT Revoked (Revocation: UNVERIFIED)"
+            ),
+            show_header=True,
+            header_style="bold yellow",
+        )
+        hist_table.add_column("Rule ID")
+        hist_table.add_column("First Commit")
+        hist_table.add_column("Latest Commit")
+        hist_table.add_column("Paths")
+        hist_table.add_column("Reappeared")
+        for exp in historical_deleted:
+            hist_table.add_row(
+                str(getattr(exp, "rule_id", "")),
+                str(getattr(exp, "first_seen_commit", "")),
+                str(getattr(exp, "latest_seen_commit", "")),
+                ", ".join(getattr(exp, "file_paths", ())),
+                "yes" if getattr(exp, "reappeared", False) else "no",
+            )
+        console.print(hist_table)
+
     actions = suggest_next_actions(result)
     if actions:
         console.print("\n[bold]Recommended next steps:[/bold]")
         for action in actions:
             console.print(f"  - [bold]{action.label}[/bold]: {action.reason}  [dim]({action.command})[/dim]")
-
 
 @app.command(
     help="Scan a file, directory, staged diff, or Git history for exposed credentials.",
@@ -228,7 +280,19 @@ def scan(
         err_console.print(f"[red]Error:[/red] Invalid --fail-on value '{fail_on}'.")
         raise typer.Exit(code=2)
 
-    key_mgr = _load_key_manager_for_target(target)
+    if staged and unstaged:
+        err_console.print("[red]Error:[/red] Choose either --staged or --unstaged, not both.")
+        raise typer.Exit(code=2)
+    if history and (staged or unstaged):
+        err_console.print("[red]Error:[/red] --history cannot be combined with --staged or --unstaged.")
+        raise typer.Exit(code=2)
+
+    try:
+        key_mgr = _load_key_manager_for_target(target)
+    except FingerprintKeyError as exc:
+        err_console.print(f"[red]Fingerprint key error:[/red] {exc}")
+        raise typer.Exit(code=2) from exc
+
     scanner = SentinelScanner(
         key_manager=key_mgr,
         config=ScanConfig(include_entropy_ast=not no_ast),
@@ -236,38 +300,35 @@ def scan(
 
     exposures = ()
     try:
-        if staged or unstaged:
-            diff_findings = scan_git_diff(scanner, target, staged=staged)
-            scope = ScanScope.STAGED if staged else ScanScope.UNSTAGED
-            base_result = scanner.scan_path(target, scope=scope) if False else None
+        if staged:
+            result = scan_git_index(scanner, target)
+        elif unstaged:
+            diff_findings = scan_git_diff(scanner, target, staged=False)
             from sentinel_shared import ScanSummary, utc_now_iso
             import uuid
 
-            by_sev = {sev.value: 0 for sev in Severity}
-            for item in diff_findings:
-                by_sev[item.severity.value] += 1
             now = utc_now_iso()
+            touched_files = len({f.location.file_path for f in diff_findings})
             result = ScanResult(
                 scan_id=f"SCN-{uuid.uuid4().hex[:12].upper()}",
                 target_path=str(target),
-                scope=scope,
+                scope=ScanScope.UNSTAGED,
                 started_at=now,
                 completed_at=now,
                 findings=tuple(diff_findings),
                 errors=(),
                 summary=ScanSummary(
-                    files_discovered=len({f.location.file_path for f in diff_findings}),
-                    files_scanned=len({f.location.file_path for f in diff_findings}),
+                    files_discovered=touched_files,
+                    files_scanned=touched_files,
                     files_skipped_binary=0,
                     files_skipped_size=0,
                     files_skipped_excluded=0,
                     error_count=0,
                     findings_count=len(diff_findings),
-                    findings_by_severity=by_sev,
+                    findings_by_severity=count_findings_by_severity(diff_findings),
                     elapsed_seconds=0.0,
                 ),
             )
-            del base_result
         else:
             scope = ScanScope.FULL if history else ScanScope.WORKING_TREE
             result = scanner.scan_path(target, scope=scope)
@@ -281,8 +342,7 @@ def scan(
                 )
                 exposures = hist.exposures
                 enriched = enrich_findings_with_history(result.findings, exposures)
-                from dataclasses import replace
-                result = replace(result, findings=tuple(enriched))
+                result = rebuild_scan_result(result, findings=enriched)
     except GitAnalysisError as exc:
         err_console.print(f"[red]Git error:[/red] {exc}")
         raise typer.Exit(code=2) from exc
@@ -292,13 +352,18 @@ def scan(
         if not bpath.exists():
             err_console.print(f"[red]Error:[/red] Baseline file not found: {bpath}")
             raise typer.Exit(code=2)
-        store = BaselineStore.load(bpath)
+        try:
+            store = BaselineStore.load(bpath)
+        except BaselineLoadError as exc:
+            err_console.print(f"[red]Baseline error:[/red] {exc}")
+            raise typer.Exit(code=2) from exc
         applied, _ = store.apply_to_findings(result.findings)
-        from dataclasses import replace
-        result = replace(result, findings=tuple(applied))
+        result = rebuild_scan_result(result, findings=applied)
+
+    _persist_scan_best_effort(result, exposures=exposures)
 
     if fmt == "table":
-        _render_findings_table(result, include_suppressed=include_suppressed)
+        _render_findings_table(result, include_suppressed=include_suppressed, exposures=exposures)
     else:
         rendered = export_report(
             result,
@@ -348,7 +413,12 @@ def report(
     }
     dest = Path(output) if output else Path(f"sentinel-report.{ext_map[fmt]}")
 
-    key_mgr = _load_key_manager_for_target(target)
+    try:
+        key_mgr = _load_key_manager_for_target(target)
+    except FingerprintKeyError as exc:
+        err_console.print(f"[red]Fingerprint key error:[/red] {exc}")
+        raise typer.Exit(code=2) from exc
+
     scanner = SentinelScanner(key_manager=key_mgr)
     result = scanner.scan_path(target, scope=ScanScope.FULL if history else ScanScope.WORKING_TREE)
 
@@ -362,8 +432,7 @@ def report(
                 working_tree_fingerprints={f.fingerprint for f in result.findings},
             )
             exposures = hist.exposures
-            from dataclasses import replace
-            result = replace(result, findings=tuple(enrich_findings_with_history(result.findings, exposures)))
+            result = rebuild_scan_result(result, findings=enrich_findings_with_history(result.findings, exposures))
         except GitAnalysisError as exc:
             err_console.print(f"[red]Git error:[/red] {exc}")
             raise typer.Exit(code=2) from exc
@@ -373,11 +442,15 @@ def report(
         if not bpath.exists():
             err_console.print(f"[red]Error:[/red] Baseline file not found: {bpath}")
             raise typer.Exit(code=2)
-        store = BaselineStore.load(bpath)
+        try:
+            store = BaselineStore.load(bpath)
+        except BaselineLoadError as exc:
+            err_console.print(f"[red]Baseline error:[/red] {exc}")
+            raise typer.Exit(code=2) from exc
         applied, _ = store.apply_to_findings(result.findings)
-        from dataclasses import replace
-        result = replace(result, findings=tuple(applied))
+        result = rebuild_scan_result(result, findings=applied)
 
+    _persist_scan_best_effort(result, exposures=exposures)
     export_report(result, fmt, output_path=dest, exposures=exposures, rules=scanner.registry.rules)
     console.print(
         f"[green]Report exported:[/green] {dest.resolve()} "
@@ -404,12 +477,16 @@ def baseline_create(
         err_console.print("[red]Error:[/red] --reason cannot be empty.")
         raise typer.Exit(code=2)
 
-    base_dir = target if target.is_dir() else target.parent
-    key_mgr = FingerprintKeyManager.load_or_create(base_dir / ".sentinel")
+    state_dir = find_repo_state_dir(target)
+    try:
+        key_mgr = FingerprintKeyManager.load_or_create(state_dir)
+    except FingerprintKeyError as exc:
+        err_console.print(f"[red]Fingerprint key error:[/red] {exc}")
+        raise typer.Exit(code=2) from exc
     scanner = SentinelScanner(key_manager=key_mgr)
     result = scanner.scan_path(target)
     store = BaselineStore.from_findings(result.findings, reason=reason, reviewed_by=reviewed_by)
-    dest = Path(output) if output else (base_dir / ".sentinel" / "baseline.json")
+    dest = Path(output) if output else (state_dir / "baseline.json")
     store.save(dest)
     console.print(
         f"[green]Baseline saved:[/green] {dest.resolve()} "
@@ -425,8 +502,12 @@ def baseline_show(
     if not src.exists():
         err_console.print(f"[red]Error:[/red] Baseline file not found: {src}")
         raise typer.Exit(code=2)
-    store = BaselineStore.load(src)
-    table = Table(title=f"Baseline ({len(store.entries)} entries) — {src}")
+    try:
+        store = BaselineStore.load(src)
+    except BaselineLoadError as exc:
+        err_console.print(f"[red]Baseline error:[/red] {exc}")
+        raise typer.Exit(code=2) from exc
+    table = Table(title=f"Baseline ({len(store.entries)} entries) - {src}")
     table.add_column("Rule ID")
     table.add_column("File")
     table.add_column("Status")

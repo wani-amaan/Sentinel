@@ -65,6 +65,17 @@ class ScanScope(str, Enum):
     FULL = "full"
 
 
+class ExposureStatus(str, Enum):
+    """Lifecycle classification distinguishing active exposure from Git history."""
+
+    CURRENT_ONLY = "current_only"
+    CURRENT_AND_HISTORICAL = "current_and_historical"
+    HISTORICAL_DELETED = "historical_deleted"
+    REAPPEARED = "reappeared"
+    STAGED_INDEX = "staged_index"
+    UNSTAGED_DIFF = "unstaged_diff"
+
+
 SEVERITY_ORDER: dict[Severity, int] = {
     Severity.CRITICAL: 4,
     Severity.HIGH: 3,
@@ -161,6 +172,19 @@ class Finding:
     in_working_tree: bool = True
     suppressed: bool = False
     suppression_reason: str | None = None
+    exposure_status: ExposureStatus | None = None
+
+    def effective_exposure_status(self) -> ExposureStatus:
+        """Return explicit exposure classification or infer honestly from metadata."""
+        if self.exposure_status is not None:
+            return self.exposure_status
+        if self.first_seen_commit or self.latest_seen_commit:
+            return (
+                ExposureStatus.CURRENT_AND_HISTORICAL
+                if self.in_working_tree
+                else ExposureStatus.HISTORICAL_DELETED
+            )
+        return ExposureStatus.CURRENT_ONLY
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -184,6 +208,7 @@ class Finding:
             "first_seen_commit": self.first_seen_commit,
             "latest_seen_commit": self.latest_seen_commit,
             "in_working_tree": self.in_working_tree,
+            "exposure_status": self.effective_exposure_status().value,
             "suppressed": self.suppressed,
             "suppression_reason": self.suppression_reason,
         }
@@ -261,3 +286,96 @@ class ScanResult:
             "findings": [f.to_dict() for f in self.findings],
             "errors": [e.to_dict() for e in self.errors],
         }
+
+
+def count_findings_by_severity(
+    findings: tuple[Finding, ...] | list[Finding],
+) -> dict[str, int]:
+    """Compute severity counts exclusively from the provided findings collection."""
+    counts: dict[str, int] = {
+        Severity.CRITICAL.value: 0,
+        Severity.HIGH.value: 0,
+        Severity.MEDIUM.value: 0,
+        Severity.LOW.value: 0,
+    }
+    for item in findings:
+        key = item.severity.value
+        counts[key] = counts.get(key, 0) + 1
+    return counts
+
+
+def recompute_scan_summary(
+    base: ScanSummary,
+    findings: tuple[Finding, ...] | list[Finding],
+    *,
+    files_discovered: int | None = None,
+    files_scanned: int | None = None,
+    files_skipped_binary: int | None = None,
+    files_skipped_size: int | None = None,
+    files_skipped_excluded: int | None = None,
+    error_count: int | None = None,
+    elapsed_seconds: float | None = None,
+) -> ScanSummary:
+    """Rebuild a ScanSummary so findings_count and findings_by_severity never diverge."""
+    finding_tuple = tuple(findings)
+    return ScanSummary(
+        files_discovered=base.files_discovered if files_discovered is None else files_discovered,
+        files_scanned=base.files_scanned if files_scanned is None else files_scanned,
+        files_skipped_binary=(
+            base.files_skipped_binary if files_skipped_binary is None else files_skipped_binary
+        ),
+        files_skipped_size=(
+            base.files_skipped_size if files_skipped_size is None else files_skipped_size
+        ),
+        files_skipped_excluded=(
+            base.files_skipped_excluded
+            if files_skipped_excluded is None
+            else files_skipped_excluded
+        ),
+        error_count=base.error_count if error_count is None else error_count,
+        findings_count=len(finding_tuple),
+        findings_by_severity=count_findings_by_severity(finding_tuple),
+        elapsed_seconds=base.elapsed_seconds if elapsed_seconds is None else elapsed_seconds,
+    )
+
+
+def rebuild_scan_result(
+    base: ScanResult,
+    *,
+    findings: tuple[Finding, ...] | list[Finding] | None = None,
+    errors: tuple[ScanError, ...] | list[ScanError] | None = None,
+    scope: ScanScope | None = None,
+    completed_at: str | None = None,
+    cancelled: bool | None = None,
+    files_discovered: int | None = None,
+    files_scanned: int | None = None,
+    files_skipped_binary: int | None = None,
+    files_skipped_size: int | None = None,
+    files_skipped_excluded: int | None = None,
+    elapsed_seconds: float | None = None,
+) -> ScanResult:
+    """Return a consistent ScanResult whose summary is derived from findings and errors."""
+    new_findings = base.findings if findings is None else tuple(findings)
+    new_errors = base.errors if errors is None else tuple(errors)
+    new_summary = recompute_scan_summary(
+        base.summary,
+        new_findings,
+        files_discovered=files_discovered,
+        files_scanned=files_scanned,
+        files_skipped_binary=files_skipped_binary,
+        files_skipped_size=files_skipped_size,
+        files_skipped_excluded=files_skipped_excluded,
+        error_count=len(new_errors),
+        elapsed_seconds=elapsed_seconds,
+    )
+    return ScanResult(
+        scan_id=base.scan_id,
+        target_path=base.target_path,
+        scope=base.scope if scope is None else scope,
+        started_at=base.started_at,
+        completed_at=base.completed_at if completed_at is None else completed_at,
+        findings=new_findings,
+        errors=new_errors,
+        summary=new_summary,
+        cancelled=base.cancelled if cancelled is None else cancelled,
+    )

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import json
 import logging
 import os
 from pathlib import Path
@@ -13,6 +14,11 @@ import threading
 
 _HMAC_DOMAIN_PREFIX = b"sentinel:v1:"
 _DEFAULT_KEY_FILENAME = "fingerprint.key"
+_DEFAULT_BASELINE_FILENAME = "baseline.json"
+
+
+class FingerprintKeyError(RuntimeError):
+    """Raised when a local HMAC fingerprint key is missing, corrupt, or unsafe."""
 
 
 def redact_secret(value: str, visible_prefix: int = 3, visible_suffix: int = 2) -> str:
@@ -87,6 +93,121 @@ def fingerprints_equal(first: str, second: str) -> bool:
     return hmac.compare_digest(first.encode("utf-8"), second.encode("utf-8"))
 
 
+def find_repo_state_dir(target_path: Path) -> Path:
+    """Resolve the .sentinel state directory for a target path.
+
+    When target_path sits inside a Git repository, reuses the repository root's
+    .sentinel directory instead of scattering nested state directories.
+    """
+    resolved = target_path.resolve()
+    start_dir = resolved if resolved.is_dir() else resolved.parent
+
+    for candidate in (start_dir, *start_dir.parents):
+        if (candidate / ".git").exists():
+            return candidate / ".sentinel"
+        if (candidate / ".sentinel").is_dir() and candidate == start_dir:
+            return candidate / ".sentinel"
+
+    return start_dir / ".sentinel"
+
+
+def _baseline_has_entries(baseline_path: Path) -> bool:
+    """Return True if an existing baseline file contains (or may contain) entries.
+
+    Conservatively returns True when an existing baseline file cannot be parsed
+    so we never silently regenerate a key and orphan saved fingerprints.
+    """
+    if not baseline_path.exists() and not baseline_path.is_symlink():
+        return False
+    try:
+        raw = baseline_path.read_text(encoding="utf-8").strip()
+    except OSError:
+        return True
+    if not raw:
+        return False
+    try:
+        data = json.loads(raw)
+    except (json.JSONDecodeError, ValueError):
+        return True
+    if isinstance(data, list):
+        return len(data) > 0
+    if isinstance(data, dict):
+        for key in ("entries", "records", "suppressions", "decisions", "findings"):
+            if key in data:
+                section = data[key]
+                if isinstance(section, (dict, list)):
+                    return len(section) > 0
+                return bool(section)
+        non_meta = {k: v for k, v in data.items() if k not in {"version", "schema_version"}}
+        return any(bool(v) for v in non_meta.values())
+    return True
+
+
+def _read_key_file(key_path: Path) -> bytes:
+    """Read and validate an existing hex-encoded HMAC key file."""
+    if key_path.is_dir():
+        raise FingerprintKeyError(
+            f"Fingerprint key path '{key_path}' is a directory, not a key file."
+        )
+    try:
+        raw = key_path.read_bytes().strip()
+    except OSError as exc:
+        raise FingerprintKeyError(
+            f"Unable to read fingerprint key at '{key_path}': {exc}"
+        ) from exc
+
+    if not raw:
+        raise FingerprintKeyError(
+            f"Existing fingerprint key at '{key_path}' is empty. "
+            "Restore it from backup before scanning or triaging existing baselines."
+        )
+    try:
+        decoded = bytes.fromhex(raw.decode("ascii"))
+    except (UnicodeDecodeError, ValueError) as exc:
+        raise FingerprintKeyError(
+            f"Existing fingerprint key at '{key_path}' is corrupted. "
+            "Restore it from backup; SENTINEL will not silently overwrite it."
+        ) from exc
+
+    if len(decoded) < 16:
+        raise FingerprintKeyError(
+            f"Existing fingerprint key at '{key_path}' is too short ({len(decoded)} bytes); "
+            "at least 16 bytes are required."
+        )
+    return decoded
+
+
+def _write_key_file_atomic(key_path: Path, key_bytes: bytes) -> None:
+    """Atomically write a new HMAC key with restrictive POSIX permissions."""
+    base_dir = key_path.parent
+    base_dir.mkdir(parents=True, exist_ok=True)
+    tmp_path = base_dir / f".{_DEFAULT_KEY_FILENAME}.tmp.{os.getpid()}.{secrets.token_hex(4)}"
+    payload = key_bytes.hex().encode("ascii")
+
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
+    try:
+        fd = os.open(str(tmp_path), flags, 0o600)
+        try:
+            os.write(fd, payload)
+        finally:
+            os.close(fd)
+        try:
+            os.chmod(tmp_path, 0o600)
+        except OSError:
+            # Windows ACLs govern user-scoped permissions outside POSIX mode bits.
+            pass
+        os.replace(tmp_path, key_path)
+    except OSError as exc:
+        try:
+            if tmp_path.exists():
+                tmp_path.unlink()
+        except OSError:
+            pass
+        raise FingerprintKeyError(
+            f"Unable to securely persist fingerprint key at '{key_path}': {exc}"
+        ) from exc
+
+
 class FingerprintKeyManager:
     """Manages local 256-bit HMAC keys for privacy-preserving correlation."""
 
@@ -94,6 +215,12 @@ class FingerprintKeyManager:
         if len(key_bytes) < 16:
             raise ValueError("Fingerprint key must be at least 16 bytes.")
         self._key = key_bytes
+
+    def __repr__(self) -> str:
+        return f"FingerprintKeyManager(<redacted {len(self._key) * 8}-bit key>)"
+
+    def __str__(self) -> str:
+        return self.__repr__()
 
     @property
     def key_bytes(self) -> bytes:
@@ -105,31 +232,52 @@ class FingerprintKeyManager:
         return cls(secrets.token_bytes(32))
 
     @classmethod
-    def load_or_create(cls, state_dir: Path | None = None) -> FingerprintKeyManager:
-        """Load an existing local key or atomically create a new 256-bit key."""
+    def load_existing(cls, state_dir: Path | None = None) -> FingerprintKeyManager:
+        """Load an existing persisted key without ever generating a new one."""
+        base_dir = state_dir or (Path.cwd() / ".sentinel")
+        key_path = base_dir / _DEFAULT_KEY_FILENAME
+        if not key_path.exists() and not key_path.is_symlink():
+            raise FingerprintKeyError(
+                f"No fingerprint key found at '{key_path}'."
+            )
+        return cls(_read_key_file(key_path))
+
+    @classmethod
+    def load_or_create(
+        cls,
+        state_dir: Path | None = None,
+        *,
+        baseline_path: Path | None = None,
+        allow_create: bool = True,
+    ) -> FingerprintKeyManager:
+        """Load an existing local key or atomically create a new 256-bit key.
+
+        Refuses to silently create a new key if an existing baseline file already
+        contains entries whose HMAC fingerprints would be invalidated.
+        """
         base_dir = state_dir or (Path.cwd() / ".sentinel")
         key_path = base_dir / _DEFAULT_KEY_FILENAME
 
-        if key_path.exists():
-            raw = key_path.read_bytes().strip()
-            try:
-                decoded = bytes.fromhex(raw.decode("ascii"))
-            except (UnicodeDecodeError, ValueError) as exc:
-                raise RuntimeError(
-                    f"Existing fingerprint key at {key_path} is corrupted."
-                ) from exc
-            return cls(decoded)
+        if key_path.exists() or key_path.is_symlink():
+            return cls(_read_key_file(key_path))
 
-        base_dir.mkdir(parents=True, exist_ok=True)
+        effective_baseline = baseline_path or (base_dir / _DEFAULT_BASELINE_FILENAME)
+        if _baseline_has_entries(effective_baseline):
+            raise FingerprintKeyError(
+                f"Fingerprint key '{key_path}' is missing, but baseline file "
+                f"'{effective_baseline}' already exists with entries. Refusing to "
+                "silently generate a new key because that would invalidate existing "
+                "baseline fingerprints. Restore the original fingerprint.key or move "
+                "the stale baseline aside explicitly."
+            )
+
+        if not allow_create:
+            raise FingerprintKeyError(
+                f"Fingerprint key '{key_path}' does not exist and key creation is disabled."
+            )
+
         new_key = secrets.token_bytes(32)
-        tmp_path = base_dir / f".{_DEFAULT_KEY_FILENAME}.tmp.{os.getpid()}"
-        tmp_path.write_bytes(new_key.hex().encode("ascii"))
-        try:
-            os.chmod(tmp_path, 0o600)
-        except OSError:
-            # Windows ACLs handle user-scoped permissions differently.
-            pass
-        os.replace(tmp_path, key_path)
+        _write_key_file_atomic(key_path, new_key)
         return cls(new_key)
 
     def fingerprint(self, secret_value: str, context: str = "") -> str:

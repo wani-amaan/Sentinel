@@ -1,4 +1,4 @@
-"""Safe Git subprocess forensics for staged diffs, unstaged diffs, and history.
+"""Safe Git subprocess forensics for staged index, unstaged diffs, and history.
 
 All Git commands are invoked with argument lists (shell=False) so untrusted
 paths, branch names, or repository contents can never inject shell commands.
@@ -9,15 +9,28 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from pathlib import Path
 import re
+import secrets
 import subprocess
 import threading
+import time
 from typing import Callable
 
 from sentinel_engine.scanner import SentinelScanner
-from sentinel_shared.models import Finding, ScanScope
+from sentinel_shared.models import (
+    ExposureStatus,
+    Finding,
+    ScanError,
+    ScanResult,
+    ScanScope,
+    ScanSummary,
+    count_findings_by_severity,
+    utc_now_iso,
+)
 
 
 _HUNK_HEADER_RE = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@")
+_PEM_BEGIN_RE = re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----")
+_PEM_END_RE = re.compile(r"-----END [A-Z0-9 ]*PRIVATE KEY-----")
 
 
 class GitAnalysisError(RuntimeError):
@@ -68,6 +81,7 @@ class GitExposure:
     was_deleted: bool
     reappeared: bool
     exposure_note: str
+    exposure_status: ExposureStatus = ExposureStatus.CURRENT_AND_HISTORICAL
 
     def to_dict(self) -> dict[str, object]:
         return {
@@ -84,6 +98,7 @@ class GitExposure:
             "in_working_tree": self.in_working_tree,
             "was_deleted": self.was_deleted,
             "reappeared": self.reappeared,
+            "exposure_status": self.exposure_status.value,
             "exposure_note": self.exposure_note,
         }
 
@@ -95,6 +110,15 @@ class HistoryScanResult:
     commits_inspected: int
     exposures: tuple[GitExposure, ...]
     cancelled: bool = False
+
+
+@dataclass(slots=True, frozen=True)
+class StagedIndexEntry:
+    """Parsed entry from git diff --cached --name-status -z."""
+
+    status: str  # A, M, D, R, C, T, U
+    path: str
+    old_path: str | None = None
 
 
 def _run_git(
@@ -112,6 +136,28 @@ def _run_git(
             text=True,
             encoding="utf-8",
             errors="replace",
+            timeout=timeout,
+            check=False,
+        )
+    except FileNotFoundError as exc:
+        raise GitAnalysisError("Git executable was not found on PATH.") from exc
+    except subprocess.TimeoutExpired as exc:
+        raise GitAnalysisError(f"Git command timed out after {timeout}s.") from exc
+
+
+def _run_git_bytes(
+    repo_path: Path,
+    args: list[str],
+    *,
+    timeout: int = 30,
+) -> subprocess.CompletedProcess[bytes]:
+    try:
+        return subprocess.run(
+            ["git", *args],
+            cwd=repo_path,
+            shell=False,
+            capture_output=True,
+            text=False,
             timeout=timeout,
             check=False,
         )
@@ -175,13 +221,215 @@ def _parse_diff_added_lines(diff_text: str) -> list[tuple[str, int, str]]:
     return added
 
 
+def _parse_name_status_z(raw: bytes) -> list[StagedIndexEntry]:
+    """Parse NUL-delimited output from git diff --cached --name-status -z."""
+    if not raw:
+        return []
+    tokens = [tok.decode("utf-8", errors="replace") for tok in raw.split(b"\x00")]
+    entries: list[StagedIndexEntry] = []
+    idx = 0
+    total = len(tokens)
+    while idx < total:
+        status_tok = tokens[idx]
+        idx += 1
+        if not status_tok:
+            continue
+        code = status_tok[0].upper()
+        if code in {"R", "C"}:
+            if idx + 1 >= total:
+                break
+            old_path = tokens[idx]
+            new_path = tokens[idx + 1]
+            idx += 2
+            entries.append(
+                StagedIndexEntry(
+                    status=code,
+                    path=new_path.replace("\\", "/"),
+                    old_path=old_path.replace("\\", "/"),
+                )
+            )
+        else:
+            if idx >= total:
+                break
+            path = tokens[idx]
+            idx += 1
+            entries.append(
+                StagedIndexEntry(
+                    status=code,
+                    path=path.replace("\\", "/"),
+                )
+            )
+    return entries
+
+
+def _new_scan_id() -> str:
+    return f"SCN-{secrets.token_hex(6).upper()}"
+
+
+def list_staged_index_entries(repo_path: str | Path) -> list[StagedIndexEntry]:
+    """Return NUL-safe staged entries directly from the Git index."""
+    root = get_repo_root(repo_path)
+    proc = _run_git_bytes(
+        root,
+        ["diff", "--cached", "--name-status", "-z", "--find-renames"],
+        timeout=30,
+    )
+    if proc.returncode != 0:
+        stderr = proc.stderr.decode("utf-8", errors="replace").strip()
+        raise GitAnalysisError(f"git diff --cached failed: {stderr}")
+    return _parse_name_status_z(proc.stdout)
+
+
+def scan_git_index(
+    scanner: SentinelScanner,
+    repo_path: str | Path,
+    *,
+    cancel_event: threading.Event | None = None,
+    progress_callback: Callable[[int, int, str], None] | None = None,
+) -> ScanResult:
+    """Scan actual staged Git index blobs (not working-tree files).
+
+    Correctly handles newly staged files, modified staged files, unstaged edits
+    to already-staged files (reads the index version via `git show :<path>`),
+    deletions, renames, copies, and staged secrets later removed from disk.
+    Preserves multiline secrets and Python AST context.
+    """
+    started_at = utc_now_iso()
+    start_perf = time.perf_counter()
+    root = get_repo_root(repo_path)
+    entries = list_staged_index_entries(root)
+
+    _scanner_cfg = getattr(scanner, "config", None) or getattr(scanner, "_config", None)
+    max_bytes = int(getattr(_scanner_cfg, "max_file_bytes", 2_000_000))
+    findings: list[Finding] = []
+    errors: list[ScanError] = []
+    files_discovered = len(entries)
+    files_scanned = 0
+    files_skipped_binary = 0
+    files_skipped_size = 0
+    files_skipped_excluded = 0
+    cancelled = False
+
+    for index_pos, entry in enumerate(entries, start=1):
+        if cancel_event and cancel_event.is_set():
+            cancelled = True
+            break
+
+        if entry.status == "D":
+            # Deleted from the index: no staged blob exists to scan.
+            files_skipped_excluded += 1
+            if progress_callback:
+                progress_callback(index_pos, files_discovered, f"{entry.path} (deleted)")
+            continue
+
+        rel_path = entry.path
+        index_spec = f":{rel_path}"
+
+        if progress_callback:
+            progress_callback(index_pos, files_discovered, rel_path)
+
+        # Check object size before loading blob bytes into memory.
+        size_proc = _run_git(root, ["cat-file", "-s", index_spec], timeout=15)
+        if size_proc.returncode != 0:
+            errors.append(
+                ScanError(
+                    path=rel_path,
+                    error_type="git_index_read_error",
+                    message=f"Could not inspect staged blob '{rel_path}': {size_proc.stderr.strip()}",
+                    recoverable=True,
+                )
+            )
+            continue
+
+        try:
+            blob_size = int(size_proc.stdout.strip())
+        except ValueError:
+            blob_size = 0
+
+        if blob_size > max_bytes:
+            files_skipped_size += 1
+            continue
+
+        blob_proc = _run_git_bytes(root, ["show", index_spec], timeout=30)
+        if blob_proc.returncode != 0:
+            stderr = blob_proc.stderr.decode("utf-8", errors="replace").strip()
+            errors.append(
+                ScanError(
+                    path=rel_path,
+                    error_type="git_index_read_error",
+                    message=f"Could not read staged blob '{rel_path}': {stderr}",
+                    recoverable=True,
+                )
+            )
+            continue
+
+        raw_bytes = blob_proc.stdout
+        if len(raw_bytes) > max_bytes:
+            files_skipped_size += 1
+            continue
+        if b"\x00" in raw_bytes[:8192]:
+            files_skipped_binary += 1
+            continue
+
+        text = raw_bytes.decode("utf-8", errors="replace")
+        file_findings, file_errors = scanner.scan_text(text, rel_path)
+        files_scanned += 1
+        if file_errors:
+            errors.append(
+                ScanError(
+                    path=rel_path,
+                    error_type="scan_text_error",
+                    message=str(file_errors),
+                    recoverable=True,
+                )
+            )
+
+        exists_on_disk = (root / rel_path).is_file()
+        for item in file_findings:
+            findings.append(
+                replace(
+                    item,
+                    in_working_tree=exists_on_disk,
+                    exposure_status=ExposureStatus.STAGED_INDEX,
+                )
+            )
+
+    elapsed = time.perf_counter() - start_perf
+    summary = ScanSummary(
+        files_discovered=files_discovered,
+        files_scanned=files_scanned,
+        files_skipped_binary=files_skipped_binary,
+        files_skipped_size=files_skipped_size,
+        files_skipped_excluded=files_skipped_excluded,
+        error_count=len(errors),
+        findings_count=len(findings),
+        findings_by_severity=count_findings_by_severity(findings),
+        elapsed_seconds=elapsed,
+    )
+    return ScanResult(
+        scan_id=_new_scan_id(),
+        target_path=str(root),
+        scope=ScanScope.STAGED,
+        started_at=started_at,
+        completed_at=utc_now_iso(),
+        findings=tuple(findings),
+        errors=tuple(errors),
+        summary=summary,
+        cancelled=cancelled,
+    )
+
+
 def scan_git_diff(
     scanner: SentinelScanner,
     repo_path: str | Path,
     *,
     staged: bool = True,
 ) -> list[Finding]:
-    """Scan only added lines in staged or unstaged Git diffs."""
+    """Scan added lines in staged or unstaged Git diffs.
+
+    Prefer scan_git_index() when scanning the full staged Git index (preserves
+    multiline secrets and Python AST context).
+    """
     root = get_repo_root(repo_path)
     args = ["diff", "--no-color", "--no-ext-diff", "-U0"]
     if staged:
@@ -190,13 +438,20 @@ def scan_git_diff(
     if proc.returncode != 0:
         raise GitAnalysisError(f"git diff failed: {proc.stderr.strip()}")
 
+    exposure_tag = ExposureStatus.STAGED_INDEX if staged else ExposureStatus.UNSTAGED_DIFF
     added_lines = _parse_diff_added_lines(proc.stdout)
     findings: list[Finding] = []
     for file_path, line_no, text in added_lines:
         line_findings, _ = scanner.scan_text(text, file_path)
         for item in line_findings:
             updated_loc = replace(item.location, line_number=line_no)
-            findings.append(replace(item, location=updated_loc))
+            findings.append(
+                replace(
+                    item,
+                    location=updated_loc,
+                    exposure_status=exposure_tag,
+                )
+            )
     return findings
 
 
@@ -224,6 +479,7 @@ def analyze_git_history(
 ) -> HistoryScanResult:
     """Stream Git commit diffs to trace when secrets were added, removed, or re-added."""
     root = get_repo_root(repo_path)
+    wt_known = working_tree_fingerprints is not None
     active_fps = working_tree_fingerprints if working_tree_fingerprints is not None else set()
 
     marker = "__SNT_COMMIT__"
@@ -242,7 +498,6 @@ def analyze_git_history(
     if branch:
         cmd.append(branch)
 
-    # Track per-fingerprint timeline without keeping raw secrets in memory.
     events_by_fp: dict[str, list[GitCommitRef]] = {}
     rule_by_fp: dict[str, str] = {}
     paths_by_fp: dict[str, set[str]] = {}
@@ -252,19 +507,19 @@ def analyze_git_history(
     commits_seen = 0
     cancelled = False
 
-    def inspect_diff_line(text: str, change_type: str) -> None:
-        if current_commit is None or not current_file or not text:
+    # Buffer consecutive added/removed PEM key blocks so multiline keys are tracked.
+    pem_buffer_type: str | None = None
+    pem_buffer_lines: list[str] = []
+
+    def record_findings(found: list[Finding], change_type: str) -> None:
+        if current_commit is None or not current_file:
             return
-        if len(text) > 10_000:
-            return
-        found, _ = scanner.scan_text(text, current_file)
         commit_hash, short_hash, author, date_str, subject = current_commit
         for item in found:
             fp = item.fingerprint
             rule_by_fp.setdefault(fp, item.rule_id)
             paths_by_fp.setdefault(fp, set()).add(current_file)
             history = events_by_fp.setdefault(fp, [])
-            # Avoid duplicate entries for the same commit and change type.
             if not history or (
                 history[-1].commit_hash != commit_hash
                 or history[-1].change_type != change_type
@@ -279,6 +534,38 @@ def analyze_git_history(
                         change_type=change_type,
                     )
                 )
+
+    def flush_pem_buffer() -> None:
+        nonlocal pem_buffer_type, pem_buffer_lines
+        if pem_buffer_type and pem_buffer_lines and current_file:
+            block = "\n".join(pem_buffer_lines)
+            if len(block) <= 20_000:
+                found, _ = scanner.scan_text(block, current_file)
+                record_findings(found, pem_buffer_type)
+        pem_buffer_type = None
+        pem_buffer_lines = []
+
+    def inspect_diff_line(text: str, change_type: str) -> None:
+        nonlocal pem_buffer_type, pem_buffer_lines
+        if current_commit is None or not current_file or not text:
+            return
+        if pem_buffer_type is not None:
+            if pem_buffer_type == change_type and len(pem_buffer_lines) < 200:
+                pem_buffer_lines.append(text)
+                if _PEM_END_RE.search(text):
+                    flush_pem_buffer()
+                return
+            flush_pem_buffer()
+        if _PEM_BEGIN_RE.search(text):
+            pem_buffer_type = change_type
+            pem_buffer_lines = [text]
+            if _PEM_END_RE.search(text):
+                flush_pem_buffer()
+            return
+        if len(text) > 10_000:
+            return
+        found, _ = scanner.scan_text(text, current_file)
+        record_findings(found, change_type)
 
     proc = subprocess.Popen(
         cmd,
@@ -301,6 +588,7 @@ def analyze_git_history(
 
             line = raw_line.rstrip("\r\n")
             if line.startswith(marker):
+                flush_pem_buffer()
                 payload = line[len(marker):].split("\x1f")
                 if len(payload) == 5:
                     current_commit = (
@@ -317,20 +605,26 @@ def analyze_git_history(
                 continue
 
             if line.startswith("+++ "):
+                flush_pem_buffer()
                 target = line[4:].strip()
                 if target == "/dev/null":
                     continue
                 current_file = target[2:] if target.startswith("b/") else target
                 continue
             if line.startswith("--- "):
+                flush_pem_buffer()
                 target = line[4:].strip()
                 if target != "/dev/null":
                     current_file = target[2:] if target.startswith("a/") else target
+                continue
+            if line.startswith("@@ "):
+                flush_pem_buffer()
                 continue
             if line.startswith("+") and not line.startswith("+++"):
                 inspect_diff_line(line[1:], "added")
             elif line.startswith("-") and not line.startswith("---"):
                 inspect_diff_line(line[1:], "removed")
+        flush_pem_buffer()
     finally:
         if proc.poll() is None:
             proc.terminate()
@@ -365,20 +659,39 @@ def analyze_git_history(
                 break
 
         branches = _branches_containing_commit(root, first.commit_hash)
-        if not in_tree and saw_removed:
+        was_deleted = saw_removed and not in_tree
+
+        if saw_add_after_remove and (in_tree or not wt_known):
+            exp_status = ExposureStatus.REAPPEARED
             note = (
-                "No longer present in current working tree, but still exposed in Git history. "
-                "Removing a value from source does NOT revoke the credential."
+                "Reappeared: credential was previously removed and later reintroduced in Git history. "
+                "Rotate it and investigate how it returned. Revocation status: UNVERIFIED."
             )
-        elif in_tree and saw_add_after_remove:
+        elif wt_known and not in_tree:
+            exp_status = ExposureStatus.HISTORICAL_DELETED
+            was_deleted = True
             note = (
-                "Credential was previously removed and later reappeared in Git history. "
-                "Rotate it and investigate how it was reintroduced."
+                "Deleted from current working tree, but still exposed in Git history. "
+                "Deletion does NOT revoke a credential. Revocation status: UNVERIFIED."
+            )
+        elif not wt_known and saw_removed:
+            exp_status = ExposureStatus.HISTORICAL_DELETED
+            note = (
+                "Removed in a later Git commit, but still exposed in Git history "
+                "(working-tree presence not checked in history-only scan). "
+                "Deletion does NOT revoke a credential. Revocation status: UNVERIFIED."
+            )
+        elif not wt_known:
+            exp_status = ExposureStatus.CURRENT_AND_HISTORICAL
+            note = (
+                "Found in Git commit history (run Full scan to compare against working tree). "
+                "Treat as exposed until rotated. Revocation status: UNVERIFIED."
             )
         else:
+            exp_status = ExposureStatus.CURRENT_AND_HISTORICAL
             note = (
-                "Present in Git history and active in working tree. "
-                "Rotate the credential first before removing it from code."
+                "Previously committed and still active in working tree. "
+                "Rotate the credential before removing it from code. Revocation status: UNVERIFIED."
             )
 
         exposures.append(
@@ -394,9 +707,10 @@ def analyze_git_history(
                 affected_branches=branches,
                 file_paths=tuple(sorted(paths_by_fp[fp])),
                 in_working_tree=in_tree,
-                was_deleted=saw_removed and not in_tree,
+                was_deleted=was_deleted,
                 reappeared=saw_add_after_remove,
                 exposure_note=note,
+                exposure_status=exp_status,
             )
         )
 
@@ -426,6 +740,7 @@ def enrich_findings_with_history(
                     first_seen_commit=exp.first_seen_commit,
                     latest_seen_commit=exp.latest_seen_commit,
                     in_working_tree=exp.in_working_tree,
+                    exposure_status=exp.exposure_status,
                 )
             )
     return enriched
@@ -434,8 +749,8 @@ def enrich_findings_with_history(
 def scope_label(scope: ScanScope) -> str:
     labels = {
         ScanScope.WORKING_TREE: "Working tree (current files)",
-        ScanScope.STAGED: "Staged Git changes",
-        ScanScope.UNSTAGED: "Unstaged Git changes",
+        ScanScope.STAGED: "Staged Git index",
+        ScanScope.UNSTAGED: "Unstaged Git diff",
         ScanScope.HISTORY: "Git commit history",
         ScanScope.FULL: "Full repository (working tree + Git history)",
     }

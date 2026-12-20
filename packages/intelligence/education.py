@@ -355,32 +355,46 @@ def explain_finding_next_step(finding: Finding) -> str:
 
 
 def suggest_next_actions(result: ScanResult) -> list[GuidedAction]:
-    """Generate safe, non-destructive follow-up actions based on real scan output."""
+    """Generate safe, context-aware follow-up actions derived from real findings."""
+    from sentinel_shared.models import ScanScope
+
     actions: list[GuidedAction] = []
-    by_sev = result.summary.findings_by_severity
-    urgent = by_sev.get("critical", 0) + by_sev.get("high", 0)
+    findings = result.findings
+    total_findings = len(findings)
+    urgent = sum(1 for f in findings if f.severity in (Severity.CRITICAL, Severity.HIGH))
+    already_scanned_history = result.scope in (ScanScope.FULL, ScanScope.HISTORY)
+    already_scanned_staged = result.scope == ScanScope.STAGED
+    target = result.target_path
 
     if urgent > 0:
         actions.append(
             GuidedAction(
                 label=f"Inspect {urgent} critical/high finding(s)",
-                reason="Review detection evidence and rotate any genuine exposed credentials first.",
-                command="sentinel",
+                reason=(
+                    "Review detection signals in the interactive Findings Inspector and rotate "
+                    "any genuine credentials before deleting them from source."
+                ),
+                command="sentinel (open Findings Inspector)",
             )
         )
-    if result.summary.findings_count > 0:
-        actions.append(
-            GuidedAction(
-                label="Check Git history exposure",
-                reason="Find out when flagged credentials first appeared and whether deleted keys remain in history.",
-                command=f'sentinel scan "{result.target_path}" --history',
+
+    if total_findings > 0:
+        if not already_scanned_history:
+            actions.append(
+                GuidedAction(
+                    label="Check Git history exposure",
+                    reason=(
+                        "Determine when flagged credentials were first committed and whether "
+                        "deleted keys remain in repository history."
+                    ),
+                    command=f'sentinel scan "{target}" --history',
+                )
             )
-        )
         actions.append(
             GuidedAction(
                 label="Export a redacted audit report",
                 reason="Share findings safely using HTML, Markdown, JSON, or SARIF with secrets redacted.",
-                command=f'sentinel report "{result.target_path}" --format html --output sentinel-report.html',
+                command=f'sentinel report "{target}" --format html --output sentinel-report.html',
             )
         )
         actions.append(
@@ -391,18 +405,28 @@ def suggest_next_actions(result: ScanResult) -> list[GuidedAction]:
             )
         )
     else:
-        actions.append(
-            GuidedAction(
-                label="Scan past Git commits",
-                reason="A clean working tree does not guarantee old commits are free of deleted credentials.",
-                command=f'sentinel scan "{result.target_path}" --history',
+        if not already_scanned_history:
+            actions.append(
+                GuidedAction(
+                    label="Scan past Git commits",
+                    reason="A clean scan here does not guarantee old commits are free of deleted credentials.",
+                    command=f'sentinel scan "{target}" --history',
+                )
             )
-        )
-        actions.append(
-            GuidedAction(
-                label="Check staged changes before committing",
-                reason="Catch accidental leaks right before git commit.",
-                command=f'sentinel scan "{result.target_path}" --staged',
+        if not already_scanned_staged:
+            actions.append(
+                GuidedAction(
+                    label="Check staged Git index before committing",
+                    reason="Verify the exact blobs staged in the Git index before running git commit.",
+                    command=f'sentinel scan "{target}" --staged',
+                )
             )
-        )
+        if already_scanned_history and already_scanned_staged:
+            actions.append(
+                GuidedAction(
+                    label="Review baseline and pre-commit docs",
+                    reason="Keep automated checks active to prevent future accidental leaks.",
+                    command="sentinel docs pre_commit",
+                )
+            )
     return actions
