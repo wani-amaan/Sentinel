@@ -1,0 +1,43 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+build/
+dist/
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Local SENTINEL state & databases
+.sentinel/
+*.db
+*.sqlite
+*.sqlite3
+*.key
+
+# Environment & secrets
+.env
+.env.local
+.env.*.local
+!.env.example
+
+# Node / Next.js
+node_modules/
+apps/web/.next/
+apps/web/out/
+npm-debug.log*
+
+# Generated local reports
+sentinel-report.*
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

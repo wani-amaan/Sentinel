@@ -1,0 +1,71 @@
+[build-system]
+requires = ["setuptools>=75.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "sentinel-sec"
+version = "0.1.0"
+description = "Know what you've exposed. Local-first secret detection, repository security, and exposure intelligence."
+readme = "README.md"
+license = { file = "LICENSE" }
+requires-python = ">=3.11"
+authors = [{ name = "AMAAN" }]
+dependencies = [
+    "PyYAML>=6.0.2",
+]
+
+[project.optional-dependencies]
+cli = [
+    "typer>=0.15.0",
+    "rich>=13.9.0",
+]
+tui = [
+    "textual>=1.0.0",
+    "rich>=13.9.0",
+]
+api = [
+    "fastapi>=0.115.0",
+    "uvicorn[standard]>=0.34.0",
+    "pydantic>=2.10.0",
+    "SQLAlchemy>=2.0.36",
+    "alembic>=1.14.0",
+]
+dev = [
+    "pytest>=8.3.0",
+]
+all = [
+    "sentinel-sec[cli,tui,api,dev]",
+]
+
+[project.scripts]
+sentinel = "sentinel_cli.main:entrypoint"
+
+[tool.setuptools]
+packages = [
+    "sentinel_shared",
+    "sentinel_detectors",
+    "sentinel_engine",
+    "sentinel_git_analysis",
+    "sentinel_intelligence",
+    "sentinel_reporting",
+    "sentinel_integrations",
+    "sentinel_cli",
+    "sentinel_tui",
+    "sentinel_api",
+]
+
+[tool.setuptools.package-dir]
+sentinel_shared = "packages/shared"
+sentinel_detectors = "packages/detectors"
+sentinel_engine = "packages/engine"
+sentinel_git_analysis = "packages/git_analysis"
+sentinel_intelligence = "packages/intelligence"
+sentinel_reporting = "packages/reporting"
+sentinel_integrations = "packages/integrations"
+sentinel_cli = "apps/cli"
+sentinel_tui = "apps/tui"
+sentinel_api = "apps/api"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
