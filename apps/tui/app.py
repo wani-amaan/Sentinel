@@ -89,8 +89,8 @@ _SEVERITY_RICH_STYLE = {
 }
 
 _EXPOSURE_LABELS = {
-    ExposureStatus.CURRENT_ONLY: "active (working tree)",
-    ExposureStatus.CURRENT_AND_HISTORICAL: "active + in Git history",
+    ExposureStatus.CURRENT_ONLY: "working_tree",
+    ExposureStatus.CURRENT_AND_HISTORICAL: "active+history",
     ExposureStatus.HISTORICAL_DELETED: "deleted from tree (IN HISTORY, NOT REVOKED)",
     ExposureStatus.REAPPEARED: "reappeared after removal",
     ExposureStatus.STAGED_INDEX: "staged in Git index",
@@ -286,6 +286,67 @@ ShortcutsModal {
     padding: 0 2;
     margin: 0 2 1 2;
     color: #1F5A46;
+}
+
+/* Phase 6E visual polish overrides */
+Screen {
+    background: #f5f7f6;
+    scrollbar-background: #e6ece9;
+    scrollbar-background-hover: #dce5e1;
+    scrollbar-background-active: #dce5e1;
+    scrollbar-color: #9cb3a8;
+    scrollbar-color-hover: #1b5e43;
+    scrollbar-color-active: #144732;
+}
+DataTable {
+    scrollbar-background: #e6ece9;
+    scrollbar-color: #9cb3a8;
+    scrollbar-color-hover: #1b5e43;
+}
+DataTable > .datatable--cursor {
+    background: #1b5e43;
+    color: #ffffff;
+    text-style: bold;
+}
+DataTable:focus > .datatable--cursor {
+    background: #144732;
+    color: #ffffff;
+    text-style: bold;
+}
+DataTable > .datatable--hover {
+    background: #e3efe9;
+    color: #16241e;
+}
+HomeScreen .panel {
+    padding: 0 2;
+    margin: 0 1 1 1;
+}
+HomeScreen Button {
+    height: 3;
+    margin: 0;
+}
+ScanScreen #history_table {
+    height: 7;
+    max-height: 7;
+}
+ScanScreen #scan_status {
+    padding: 0 2;
+    margin: 0 1;
+}
+FindingsScreen #findings_table {
+    height: 8;
+    max-height: 8;
+}
+FindingsScreen #detail_scroll {
+    height: 1fr;
+    min-height: 9;
+    padding: 0 2;
+    scrollbar-background: #e6ece9;
+    scrollbar-color: #9cb3a8;
+    scrollbar-color-hover: #1b5e43;
+}
+FindingsScreen #finding_detail {
+    height: auto;
 }
 """
 
@@ -1800,19 +1861,21 @@ class HomeScreen(Screen[None]):
             try:
                 db_path = default_history_db_path(state.repo_path)
                 if db_path.exists():
-                    entries = ScanHistoryStore(db_path).list_scans(
-                        repo_path=state.repo_path, limit=5
-                    )
+                    entries = ScanHistoryStore(db_path).list_scans(limit=30)
                     if entries:
                         latest = entries[0]
-                        lines.append(f"Persisted scans for workspace: {len(entries)}+")
+                        count_label = f"{len(entries)}+" if len(entries) == 30 else str(len(entries))
+                        lines.append(f"Persisted scans (.sentinel/sentinel.db): {count_label}")
+                        target_note = ""
+                        if getattr(latest, "target_path", None) and Path(latest.target_path) != state.repo_path:
+                            target_note = f" [{Path(latest.target_path).name}]"
                         lines.append(
-                            f"Last saved: {latest.scan_id} [{latest.scope.value}] "
+                            f"Last saved: {latest.scan_id} ({latest.scope.value}{target_note}) "
                             f"{latest.completed_at[:19].replace('T', ' ')} "
                             f"({latest.findings_count} findings, {latest.exposures_count} hist. exp.)"
                         )
                     else:
-                        lines.append("No persisted scans for this workspace yet.")
+                        lines.append("No persisted scans yet (.sentinel/sentinel.db is empty).")
                 else:
                     lines.append("No persisted scans yet (.sentinel/sentinel.db will be created on first scan).")
             except HistoryStoreError as exc:
