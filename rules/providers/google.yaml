@@ -1,0 +1,43 @@
+provider: google
+rules:
+  - id: google.api_key
+    title: Google API Key
+    category: cloud_credential
+    pattern: '\b(AIza[0-9A-Za-z\-_]{35})\b'
+    secret_group: 1
+    default_severity: high
+    base_confidence: high
+    keywords: [google, gcp, firebase, maps, api_key]
+    expected_context:
+      - GOOGLE_API_KEY
+      - MAPS_API_KEY
+      - Firebase client config
+    false_positive_guidance: >
+      Client-side Google Maps or Firebase browser keys can be intentionally
+      public when restricted by HTTP referrer and API allowlists. Still review
+      whether restrictions are properly enforced.
+    remediation: >
+      Rotate the key in Google Cloud Console if unrestricted, apply strict API
+      and referrer/IP restrictions, and audit billing and API usage logs.
+    doc_reference: docs/rules/google.md
+    tags: [google, gcp, api_key]
+
+  - id: google.oauth_client_secret
+    title: Google OAuth Client Secret
+    category: oauth_secret
+    pattern: '\b(GOCSPX-[A-Za-z0-9\-_]{28})\b'
+    secret_group: 1
+    default_severity: critical
+    base_confidence: high
+    keywords: [google, oauth, client_secret]
+    expected_context:
+      - OAuth server configuration
+      - client_secret JSON files
+    false_positive_guidance: >
+      Check whether the value appears in test mocks. Server-side OAuth client
+      secrets should never be committed to source control.
+    remediation: >
+      Reset the OAuth client secret in Google Cloud Console Credentials and load
+      the replacement from a server-side secret manager or environment variable.
+    doc_reference: docs/rules/google.md
+    tags: [google, oauth, secret]

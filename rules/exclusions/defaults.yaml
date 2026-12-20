@@ -1,0 +1,64 @@
+excluded_dirs:
+  - .git
+  - .hg
+  - .svn
+  - .venv
+  - venv
+  - node_modules
+  - __pycache__
+  - .pytest_cache
+  - .mypy_cache
+  - .ruff_cache
+  - .next
+  - dist
+  - build
+  - coverage
+  - .sentinel
+
+excluded_extensions:
+  - .png
+  - .jpg
+  - .jpeg
+  - .gif
+  - .webp
+  - .ico
+  - .svg
+  - .pdf
+  - .zip
+  - .tar
+  - .gz
+  - .7z
+  - .exe
+  - .dll
+  - .so
+  - .dylib
+  - .pyc
+  - .pyo
+  - .woff
+  - .woff2
+  - .ttf
+  - .mp3
+  - .mp4
+  - .sqlite
+  - .sqlite3
+  - .db
+  - .lock
+
+placeholder_patterns:
+  - '(?i)^(your|my|replace|insert|enter|put)[_-]'
+  - '(?i)(example|placeholder|changeme|change[_-]?me|dummy|sample|fake|mock|redacted|todo|tbd)'
+  - '(?i)^<[^>]+>$'
+  - '(?i)^\$\{[^}]+\}$'
+  - '^[xX*._-]{6,}$'
+  - '^(?:0+|1+|a+|A+)$'
+
+test_path_indicators:
+  - /tests/
+  - /test/
+  - /fixtures/
+  - /__tests__/
+  - /examples/
+  - /docs/
+  - .example
+  - .sample
+  - .template

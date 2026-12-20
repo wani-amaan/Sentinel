@@ -1,0 +1,41 @@
+provider: slack
+rules:
+  - id: slack.api_token
+    title: Slack API Token
+    category: messaging_token
+    pattern: '\b(xox[baprs]-[0-9A-Za-z\-]{24,})\b'
+    secret_group: 1
+    default_severity: high
+    base_confidence: high
+    keywords: [slack, token, bot, webhook]
+    expected_context:
+      - SLACK_BOT_TOKEN
+      - SLACK_TOKEN
+    false_positive_guidance: >
+      Documentation snippets sometimes include formatted mock tokens. Confirm
+      against your Slack workspace app list before closing.
+    remediation: >
+      Revoke and regenerate the token in Slack App settings, check workspace
+      access logs, and inject the new token via environment variables.
+    doc_reference: docs/rules/slack.md
+    tags: [slack, messaging, token]
+
+  - id: slack.webhook_url
+    title: Slack Incoming Webhook URL
+    category: webhook_secret
+    pattern: '(https://hooks\.slack\.com/services/T[A-Z0-9]{8,}/B[A-Z0-9]{8,}/[A-Za-z0-9]{20,})'
+    secret_group: 1
+    default_severity: medium
+    base_confidence: high
+    keywords: [slack, webhook, hooks.slack.com]
+    expected_context:
+      - Alerting configs
+      - CI notification scripts
+    false_positive_guidance: >
+      A leaked webhook allows posting unauthorized messages to a Slack channel
+      even if it does not grant workspace admin access.
+    remediation: >
+      Delete or regenerate the webhook URL in Slack App Incoming Webhooks and
+      replace it with a secret environment variable.
+    doc_reference: docs/rules/slack.md
+    tags: [slack, webhook]

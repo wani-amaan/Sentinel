@@ -1,0 +1,47 @@
+provider: aws
+rules:
+  - id: aws.access_key_id
+    title: AWS Access Key ID
+    category: cloud_credential
+    pattern: '\b((?:AKIA|ASIA)[0-9A-Z]{16})\b'
+    secret_group: 1
+    default_severity: high
+    base_confidence: medium
+    keywords: [aws, access, key, id, iam]
+    expected_context:
+      - AWS_ACCESS_KEY_ID
+      - aws_access_key_id
+      - credentials
+    false_positive_guidance: >
+      Documentation examples such as AWS sample keys and synthetic test fixtures
+      match this prefix. Confirm whether an accompanying secret key exists and
+      whether the account identifier belongs to a real AWS environment.
+    remediation: >
+      If genuine, deactivate and rotate the access key in AWS IAM, review
+      CloudTrail logs for unauthorized usage, and migrate to short-lived IAM
+      roles or environment-based credentials.
+    doc_reference: docs/rules/aws.md
+    tags: [aws, cloud, iam]
+
+  - id: aws.secret_access_key
+    title: AWS Secret Access Key Assignment
+    category: cloud_credential
+    pattern: '(?i)(?:aws_secret_access_key|aws_secret_key|secret_access_key)\s*[:=]\s*["'']?([A-Za-z0-9/+=]{40})["'']?'
+    secret_group: 1
+    default_severity: critical
+    base_confidence: high
+    min_entropy: 3.5
+    keywords: [aws_secret_access_key, aws_secret_key, secret_access_key]
+    expected_context:
+      - AWS configuration files
+      - Deployment manifests
+      - Environment files
+    false_positive_guidance: >
+      Random 40-character Base64-like strings assigned to placeholder variables
+      may match. Check surrounding comments, variable names, and file paths.
+    remediation: >
+      Immediately rotate the AWS secret access key in IAM, inspect CloudTrail
+      activity for the corresponding access key ID, and remove the value from
+      source control and deployment artifacts.
+    doc_reference: docs/rules/aws.md
+    tags: [aws, cloud, iam]

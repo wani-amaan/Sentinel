@@ -1,0 +1,87 @@
+provider: cryptographic
+rules:
+  - id: crypto.rsa_private_key
+    title: RSA Private Key Block
+    category: private_key
+    pattern: '(-----BEGIN RSA PRIVATE KEY-----[\s\S]+?-----END RSA PRIVATE KEY-----)'
+    secret_group: 1
+    multiline: true
+    default_severity: critical
+    base_confidence: high
+    keywords: [private key, rsa, pem]
+    expected_context:
+      - .pem files
+      - .key files
+      - embedded TLS configs
+    false_positive_guidance: >
+      Test suites sometimes embed disposable local key pairs for unit tests.
+      Never commit keys used for production TLS, signing, or authentication.
+    remediation: >
+      Revoke any certificate or trust entry bound to this key, generate a fresh
+      key pair, and remove the private key from source control and history if
+      sensitive.
+    doc_reference: docs/rules/private_keys.md
+    tags: [crypto, pem, rsa]
+
+  - id: crypto.openssh_private_key
+    title: OpenSSH Private Key Block
+    category: private_key
+    pattern: '(-----BEGIN OPENSSH PRIVATE KEY-----[\s\S]+?-----END OPENSSH PRIVATE KEY-----)'
+    secret_group: 1
+    multiline: true
+    default_severity: critical
+    base_confidence: high
+    keywords: [openssh, ssh, private key]
+    expected_context:
+      - id_rsa / id_ed25519
+      - CI deploy scripts
+    false_positive_guidance: >
+      Check whether the block is an intentionally disposable test key. Any real
+      SSH private key grants server or repository access.
+    remediation: >
+      Remove the matching public key from authorized_keys and Git hosts,
+      generate a new SSH key pair, and review SSH access logs.
+    doc_reference: docs/rules/private_keys.md
+    tags: [crypto, ssh, private_key]
+
+  - id: crypto.pkcs8_private_key
+    title: Generic PKCS#8 or EC Private Key Block
+    category: private_key
+    pattern: '(-----BEGIN (?:EC |DSA |ENCRYPTED )?PRIVATE KEY-----[\s\S]+?-----END (?:EC |DSA |ENCRYPTED )?PRIVATE KEY-----)'
+    secret_group: 1
+    multiline: true
+    default_severity: critical
+    base_confidence: high
+    keywords: [private key, ec, dsa, pkcs8, pem]
+    expected_context:
+      - TLS certificates
+      - JWT signing keys
+    false_positive_guidance: >
+      Encrypted private keys still expose key material to offline passphrase
+      guessing. Confirm whether the key is strictly synthetic.
+    remediation: >
+      Rotate the signing or TLS key, update dependent services, and audit any
+      tokens or certificates signed by the exposed key.
+    doc_reference: docs/rules/private_keys.md
+    tags: [crypto, pem, private_key]
+
+  - id: crypto.pgp_private_key
+    title: PGP Private Key Block
+    category: private_key
+    pattern: '(-----BEGIN PGP PRIVATE KEY BLOCK-----[\s\S]+?-----END PGP PRIVATE KEY BLOCK-----)'
+    secret_group: 1
+    multiline: true
+    default_severity: critical
+    base_confidence: high
+    keywords: [pgp, gpg, private key]
+    expected_context:
+      - release signing configs
+      - exported keyring files
+    false_positive_guidance: >
+      Public PGP blocks are safe to share; only PRIVATE KEY blocks trigger this
+      rule.
+    remediation: >
+      Revoke the compromised PGP key using your revocation certificate, publish
+      the revocation, and generate a replacement signing key.
+    doc_reference: docs/rules/private_keys.md
+    tags: [crypto, pgp, gpg]

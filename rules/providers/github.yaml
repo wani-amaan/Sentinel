@@ -1,0 +1,43 @@
+provider: github
+rules:
+  - id: github.personal_access_token
+    title: GitHub Classic Token
+    category: scm_token
+    pattern: '\b((?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{36})\b'
+    secret_group: 1
+    default_severity: critical
+    base_confidence: high
+    keywords: [github, token, ghp, pat, oauth]
+    expected_context:
+      - GITHUB_TOKEN
+      - GH_TOKEN
+      - authorization headers
+    false_positive_guidance: >
+      Verify whether the token appears in a synthetic test fixture or parser
+      unit test. A matching prefix alone does not confirm the token is active.
+    remediation: >
+      Revoke the token in GitHub Settings -> Developer settings -> Tokens,
+      issue a least-privilege replacement, and store it in repository secrets
+      or a local credential manager.
+    doc_reference: docs/rules/github.md
+    tags: [github, scm, token]
+
+  - id: github.fine_grained_pat
+    title: GitHub Fine-Grained Personal Access Token
+    category: scm_token
+    pattern: '\b(github_pat_[A-Za-z0-9_]{60,})\b'
+    secret_group: 1
+    default_severity: critical
+    base_confidence: high
+    keywords: [github, pat, token]
+    expected_context:
+      - GITHUB_TOKEN
+      - CI configuration
+    false_positive_guidance: >
+      Rarely collides with ordinary text due to the distinctive prefix and
+      length; inspect test fixtures explicitly if flagged.
+    remediation: >
+      Revoke the fine-grained token in GitHub Developer settings, inspect
+      repository audit logs, and rotate dependent CI secrets.
+    doc_reference: docs/rules/github.md
+    tags: [github, scm, token]

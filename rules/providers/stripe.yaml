@@ -1,0 +1,41 @@
+provider: stripe
+rules:
+  - id: stripe.live_secret_key
+    title: Stripe Live Secret or Restricted Key
+    category: payment_credential
+    pattern: '\b((?:sk|rk)_live_[0-9A-Za-z]{24,})\b'
+    secret_group: 1
+    default_severity: critical
+    base_confidence: high
+    keywords: [stripe, sk_live, rk_live, payment]
+    expected_context:
+      - STRIPE_SECRET_KEY
+      - billing configuration
+    false_positive_guidance: >
+      Live Stripe keys authorize financial operations. Always treat matches as
+      urgent until verified against synthetic test fixtures.
+    remediation: >
+      Immediately roll the key in the Stripe Dashboard, audit recent API calls
+      and webhook events, and store the rotated key in a secret manager.
+    doc_reference: docs/rules/stripe.md
+    tags: [stripe, payments, critical]
+
+  - id: stripe.test_secret_key
+    title: Stripe Test Secret Key
+    category: payment_credential
+    pattern: '\b((?:sk|rk)_test_[0-9A-Za-z]{24,})\b'
+    secret_group: 1
+    default_severity: low
+    base_confidence: medium
+    keywords: [stripe, sk_test, rk_test]
+    expected_context:
+      - local development configs
+      - test suites
+    false_positive_guidance: >
+      Test keys cannot charge real cards, so impact is lower than live keys,
+      though committing them can expose test customer data.
+    remediation: >
+      Rotate the test key if the repository is public and prefer environment
+      variables even for sandbox credentials.
+    doc_reference: docs/rules/stripe.md
+    tags: [stripe, payments, test]
