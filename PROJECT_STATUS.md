@@ -6,7 +6,7 @@ Last updated: 2026-12-20
 - OS: Windows (PowerShell 5.1)
 - Path: C:\Users\amaan\Documents\DOCUMENTS-REPO\Sentinel
 - Remote: https://github.com/wani-amaan/Sentinel.git (main)
-- Python: 3.14.2 (pip 26.3.1, venv)
+- Python: 3.14.2 (pip 26.3.1, pytest 9.2.0, venv)
 - Node.js: v26.14.0 (npm 12.2.3)
 - Git: 2.56.1.windows.2
 
@@ -19,28 +19,33 @@ Last updated: 2026-12-20
 - [x] Modular YAML rules across AWS, GitHub, Google, Slack, Stripe, private keys, generic credentials, and exclusions
 - [x] RuleRegistry loader and SignatureDetector (single-line and multiline, no silent dropping)
 - [x] Context analyzer (packages/detectors/context.py) adjusting confidence transparently
-- [x] Python AST analyzer (packages/detectors/python_ast.py) for assignments, dicts, kwargs, concatenation, env lookups
-- [x] Core filesystem scanner & multi-signal correlator (packages/engine/scanner.py) with path safety, binary/size limits, and cancellation
+- [x] Python AST analyzer (packages/detectors/python_ast.py)
+- [x] Core filesystem scanner & multi-signal correlator (packages/engine/scanner.py)
+- [x] Safe Git forensics (packages/git_analysis/forensics.py): staged/unstaged diffs, streaming commit history, deletion/reappearance tracking, branch mapping
+- [x] Baseline & human review suppression store (packages/intelligence/baseline.py) storing keyed HMAC fingerprints only
+- [x] Built-in educational concepts, documentation search, and safe guided next actions (packages/intelligence/education.py)
 
 ## In Progress
-- [ ] Phase 2: Git forensics, baseline & suppression store, educational concepts & guided actions
+- [ ] Phase 3A: Redacted report exporters (JSON, SARIF 2.1.0, Markdown, offline HTML)
 
 ## Remaining Phases
-- [ ] Phase 3: Reports (JSON/SARIF/MD/HTML), discoverable CLI, interactive TUI (sentinel entry point, onboarding, contextual help, built-in docs), FastAPI + SQLite/Alembic backend
+- [ ] Phase 3B: Discoverable CLI (`sentinel scan`, `report`, `baseline`, `rules`, `docs`, `doctor`, `config`) with rich contextual `--help`
+- [ ] Phase 3C: Interactive TUI launched by bare `sentinel` (home menu, optional first-run onboarding, contextual explanations, keyboard shortcuts, searchable docs)
+- [ ] Phase 3D: FastAPI + SQLite + Alembic backend service
 - [ ] Phase 4: Next.js + TypeScript web console (editorial light theme, real API data)
 - [ ] Phase 5: Repository comparison, CI/CD integrations, synthetic benchmark corpus (Precision/Recall/F1), full documentation & security review
 
 ## Architectural Decisions
 1. Zero-bloat core engine: stdlib dataclasses/enums + PyYAML only.
 2. Explicit package-dir mapping for clean editable installs on Python 3.14.
-3. No raw secret persistence; Finding has no raw secret field and uses keyed HMAC-SHA256.
-4. No silent suppression: low-entropy and placeholder-like rule matches stay visible with metadata flags.
-5. Runtime-assembled synthetic test fixtures to avoid triggering GitHub Push Protection.
+3. No raw secret persistence; keyed HMAC-SHA256 fingerprints everywhere.
+4. No silent suppression; baselines require an explicit written reason.
+5. Safe Git execution via argument lists (shell=False) and streaming stdout parsing.
 6. Test-first commit gate: code is always tested before committing and pushing.
 
 ## Known Limitations
-- AST analysis currently covers Python only; other languages use signature, entropy, and text context analysis.
-- Git forensics, CLI/TUI, reports, API, and web console are not yet implemented.
+- AST analysis covers Python only; other languages use signature, entropy, and context analysis.
+- Reports, CLI/TUI, API, and web console are being implemented in Phases 3–4.
 
 ## Test Results
-- 27 passed in 0.62s (unit: entropy, shared security, signature detector, context & AST; integration: scanner).
+- 32 passed in 3.11s (all unit and integration tests including real Git history forensics).
