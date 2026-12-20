@@ -1,0 +1,70 @@
+@import "tailwindcss";
+
+:root {
+  --bg: #f7f7f4;
+  --surface: #ffffff;
+  --surface-subtle: #f1f2ee;
+  --text: #202521;
+  --text-muted: #737970;
+  --border: #e5e7e2;
+  --accent: #245c4a;
+  --accent-soft: #e7eeea;
+  --accent-muted: #a7b8a7;
+  --critical: #b42318;
+  --high: #b54708;
+  --medium: #8a6a19;
+  --info: #315d78;
+  --success: #287a52;
+}
+
+[data-theme="dark"] {
+  --bg: #161917;
+  --surface: #1e221f;
+  --surface-subtle: #252a26;
+  --text: #e7eae5;
+  --text-muted: #9aa197;
+  --border: #2e3430;
+  --accent: #4f947e;
+  --accent-soft: #21302b;
+  --accent-muted: #3c544b;
+  --critical: #e56a60;
+  --high: #e08b49;
+  --medium: #d0b159;
+  --info: #6fa3c2;
+  --success: #56ae83;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  background-color: var(--bg);
+  color: var(--text);
+  font-family: var(--font-inter), "Inter", system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+.font-heading {
+  font-family: var(--font-plex-sans), "IBM Plex Sans", system-ui, sans-serif;
+}
+
+.font-mono-tech {
+  font-family: var(--font-plex-mono), "IBM Plex Mono", Consolas, monospace;
+}
+
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
