@@ -2,34 +2,25 @@
 
 Last updated: 2026-12-20
 
-## Environment
-- OS: Windows (PowerShell 5.1)
-- Path: C:\Users\amaan\Documents\DOCUMENTS-REPO\Sentinel
-- Remote: https://github.com/wani-amaan/Sentinel.git (main)
-- Python: 3.14.2 (pytest 9.2.0, typer 0.29.5, rich 15.0.0, textual 8.2.8, fastapi 0.168.3, sqlalchemy 2.1.10, alembic 1.20.1)
-- Node.js: v26.14.0 (npm 12.2.3)
-- Git: 2.56.1.windows.2
+## Status Summary
 
-## Completed
-- [x] Repository scaffold, core models, redaction, keyed HMAC fingerprinting, log scrubbing
-- [x] Shannon entropy detector + charset classifier + statistical short-sample caveats
-- [x] 18 modular YAML credential signature rules + exclusions + RuleRegistry + SignatureDetector
-- [x] Context analyzer + Python AST analyzer + candidate correlator + safe filesystem scanner
-- [x] Safe Git forensics (staged/unstaged diffs, streaming commit history, deletion/reappearance tracking, branch mapping)
-- [x] HMAC-fingerprinted baseline store + built-in educational concepts & guided actions
-- [x] Redacted report exporters: JSON, SARIF 2.1.0, Markdown, XSS-escaped offline HTML
-- [x] Discoverable `sentinel` CLI + comprehensive help catalog + interactive Textual TUI with onboarding & searchable docs
-- [x] FastAPI + SQLAlchemy 2.x + SQLite backend (`apps/api/`) with real CRUD, scan persistence, filtering/sorting/pagination, status reviews, Git exposures, downloadable reports, docs/rules/settings endpoints
+All planned core phases are implemented, verified locally, and committed on `main`:
 
-## In Progress
-- [ ] Phase 4: Next.js + TypeScript + Tailwind editorial web console (`apps/web/`)
+- **Phase 1 — Foundation & Core Detectors**: Shared models (no raw secret field), redaction, domain-separated HMAC-SHA256 fingerprinting, Shannon entropy, 18 modular YAML rules, context analysis, stdlib Python AST detector, and safe `SentinelScanner`.
+- **Phase 2 — Intelligence & Reporting**: Non-shell Git diff/history forensics, HMAC baseline store, 14 built-in educational docs topics, and JSON / SARIF 2.1.0 / Markdown / HTML-escaped exporters.
+- **Phase 3 — Interfaces**: Discoverable Typer + Rich CLI, structured help catalog, interactive Textual TUI (6-step skippable onboarding, live scan + cancel, progressive disclosure, `?` shortcuts), and FastAPI + SQLAlchemy 2.x + SQLite backend.
+- **Phase 4 — Web Console**: Editorial Next.js 16 + React + TypeScript + Tailwind v4 console (`apps/web/`) connected to the local FastAPI API with light/charcoal-dark theme persistence.
+- **Phase 5 — Production Readiness**: Alembic migrations (`0001_initial_schema.py` matching ORM metadata 1:1), GitHub Actions workflow, GitLab CI template, `.pre-commit-hooks.yaml`, safe non-destructive Git pre-commit hook helper (`packages/integrations/hooks.py`), synthetic runtime-assembled benchmark (`scripts/benchmark.py`), security/regression tests, and complete `docs/` + `README.md`.
 
-## Remaining Phases
-- [ ] Phase 5: Alembic migrations, CI/CD workflows (GitHub Actions, GitLab CI, pre-commit), synthetic benchmark corpus (Precision/Recall/F1), final docs & security audit
+## Verified Checks
 
-## Known Limitations
-- AST analysis covers Python only; other languages use signature, entropy, and context analysis.
-- Web console is being built in Phase 4.
+- Python test suite: **48 passed, 1 harmless Starlette warning in 8.18s** (Python 3.14.2, pytest 9.2.0).
+- Alembic migrations: `upgrade head` -> metadata/index equality -> `downgrade base` -> `upgrade head` passed.
+- Web console: `npm run typecheck` and `npm run build` (Next.js 16.5.3 / Turbopack) passed with 0 errors.
+- Self-scan: `apps` **32/32 files, 0 findings (exit 0)**; `packages` **19/19 files, 0 findings (exit 0)**.
+- Synthetic benchmark (18 files, 0.0385s, 467.37 files/s): 10/10 exact rule hits; Actionable (M/H) P=1.0000 / R=1.0000 / F1=1.0000; All findings P=0.9091 / R=1.0000 / F1=0.9524.
 
-## Test Results
-- 39 passed, 1 Starlette httpx deprecation warning in 5.77s.
+## Known Minor Notes
+
+- `StarletteDeprecationWarning`: `fastapi.testclient` prefers `httpx2` over `httpx` in the test environment (harmless warning).
+- Scanning the entire repo root flags the regex pattern definitions in `rules/providers/private_keys.yaml` and synthetic strings inside `tests/` and `scripts/benchmark.py`. CI scans `apps` and `packages` directly.

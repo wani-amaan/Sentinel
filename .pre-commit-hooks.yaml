@@ -1,0 +1,7 @@
+- id: sentinel-staged
+  name: SENTINEL staged secret scan
+  description: Scan staged Git diff additions for exposed credentials using SENTINEL.
+  entry: sentinel scan . --staged --fail-on high
+  language: python
+  pass_filenames: false
+  stages: [pre-commit]

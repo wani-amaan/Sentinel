@@ -1,0 +1,14 @@
+# Example GitLab CI job template for SENTINEL secret scanning.
+sentinel_secret_scan:
+  image: python:3.12-slim
+  stage: test
+  before_script:
+    - apt-get update && apt-get install -y --no-install-recommends git && rm -rf /var/lib/apt/lists/*
+    - pip install --no-cache-dir -e ".[cli]"
+  script:
+    - sentinel scan . --format sarif --output sentinel-report.sarif --fail-on high
+  artifacts:
+    when: always
+    paths:
+      - sentinel-report.sarif
+    expire_in: 14 days

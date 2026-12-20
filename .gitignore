@@ -31,6 +31,7 @@ htmlcov/
 node_modules/
 apps/web/.next/
 apps/web/out/
+*.tsbuildinfo
 npm-debug.log*
 
 # Generated local reports
