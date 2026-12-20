@@ -1,1 +1,51 @@
 """Shared data models, redaction, and HMAC fingerprinting for SENTINEL."""
+
+from sentinel_shared.models import (
+    ConfidenceLevel,
+    DetectionMethod,
+    DetectionSignal,
+    Finding,
+    FindingStatus,
+    Location,
+    SEVERITY_ORDER,
+    ScanError,
+    ScanResult,
+    ScanScope,
+    ScanSummary,
+    Severity,
+    VerificationStatus,
+    stable_finding_id,
+    utc_now_iso,
+)
+from sentinel_shared.security import (
+    FingerprintKeyManager,
+    SecretRedactionFilter,
+    compute_hmac_fingerprint,
+    fingerprints_equal,
+    redact_line,
+    redact_secret,
+)
+
+__all__ = [
+    "ConfidenceLevel",
+    "DetectionMethod",
+    "DetectionSignal",
+    "Finding",
+    "FindingStatus",
+    "FingerprintKeyManager",
+    "Location",
+    "SEVERITY_ORDER",
+    "ScanError",
+    "ScanResult",
+    "ScanScope",
+    "ScanSummary",
+    "SecretRedactionFilter",
+    "Severity",
+    "VerificationStatus",
+    "compute_hmac_fingerprint",
+    "fingerprints_equal",
+    "redact_line",
+    "redact_secret",
+    "stable_finding_id",
+    "utc_now_iso",
+]
