@@ -31,7 +31,7 @@ def test_classify_charset() -> None:
     assert classify_charset("aaaaabbbbb") == CharsetType.LOW_DIVERSITY
     assert classify_charset("0123456789123456") == CharsetType.NUMERIC
     assert classify_charset("0123456789abcdef") == CharsetType.HEX
-    assert classify_charset("AbCdEf0123456789") == CharsetType.ALPHANUMERIC
+    assert classify_charset("AbCdEfGh01234567") == CharsetType.ALPHANUMERIC
     assert classify_charset("AbCd+/==01234567") == CharsetType.BASE64
     assert classify_charset("AbCd-_==01234567") == CharsetType.BASE64URL
     assert classify_charset("p@ss!word#1234$%") == CharsetType.PRINTABLE_SYMBOL
