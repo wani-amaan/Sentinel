@@ -21,31 +21,22 @@ Last updated: 2026-12-20
 - [x] Context analyzer (packages/detectors/context.py) adjusting confidence transparently
 - [x] Python AST analyzer (packages/detectors/python_ast.py)
 - [x] Core filesystem scanner & multi-signal correlator (packages/engine/scanner.py)
-- [x] Safe Git forensics (packages/git_analysis/forensics.py): staged/unstaged diffs, streaming commit history, deletion/reappearance tracking, branch mapping
-- [x] Baseline & human review suppression store (packages/intelligence/baseline.py) storing keyed HMAC fingerprints only
+- [x] Safe Git forensics (packages/git_analysis/forensics.py)
+- [x] Baseline & human review suppression store (packages/intelligence/baseline.py)
 - [x] Built-in educational concepts, documentation search, and safe guided next actions (packages/intelligence/education.py)
+- [x] Redacted report exporters: JSON, SARIF 2.1.0, Markdown, and XSS-escaped offline HTML (packages/reporting/exporters.py)
 
 ## In Progress
-- [ ] Phase 3A: Redacted report exporters (JSON, SARIF 2.1.0, Markdown, offline HTML)
+- [ ] Phase 3B: Discoverable CLI (`sentinel`) and interactive TUI workspace (home menu, onboarding, contextual help, searchable docs)
 
 ## Remaining Phases
-- [ ] Phase 3B: Discoverable CLI (`sentinel scan`, `report`, `baseline`, `rules`, `docs`, `doctor`, `config`) with rich contextual `--help`
-- [ ] Phase 3C: Interactive TUI launched by bare `sentinel` (home menu, optional first-run onboarding, contextual explanations, keyboard shortcuts, searchable docs)
-- [ ] Phase 3D: FastAPI + SQLite + Alembic backend service
+- [ ] Phase 3C: FastAPI + SQLite + Alembic backend service
 - [ ] Phase 4: Next.js + TypeScript web console (editorial light theme, real API data)
 - [ ] Phase 5: Repository comparison, CI/CD integrations, synthetic benchmark corpus (Precision/Recall/F1), full documentation & security review
 
-## Architectural Decisions
-1. Zero-bloat core engine: stdlib dataclasses/enums + PyYAML only.
-2. Explicit package-dir mapping for clean editable installs on Python 3.14.
-3. No raw secret persistence; keyed HMAC-SHA256 fingerprints everywhere.
-4. No silent suppression; baselines require an explicit written reason.
-5. Safe Git execution via argument lists (shell=False) and streaming stdout parsing.
-6. Test-first commit gate: code is always tested before committing and pushing.
-
 ## Known Limitations
 - AST analysis covers Python only; other languages use signature, entropy, and context analysis.
-- Reports, CLI/TUI, API, and web console are being implemented in Phases 3–4.
+- CLI, TUI, API, and web console are being implemented next.
 
 ## Test Results
-- 32 passed in 3.11s (all unit and integration tests including real Git history forensics).
+- 34 passed in 2.20s (unit + integration + HTML escaping security test).
