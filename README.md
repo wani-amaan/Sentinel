@@ -26,23 +26,23 @@
 Everything runs locally on your machine. **No source code, diffs, commits, or raw secret values are uploaded anywhere**, and raw secrets are never stored in SENTINEL's database, baseline, or reports.
 
 SENTINEL offers two interfaces powered by the exact same engine:
-- **Interactive TUI** (runs *inside* your terminal via Textual) ? ideal for exploration, scanning, inspecting deleted Git history, triaging findings, and reading built-in docs without memorizing flags.
-- **Scriptable CLI** (classic terminal subcommands) ? ideal for automation, pre-commit checks, and CI pipelines.
+- **Interactive TUI** (runs *inside* your terminal via Textual) - ideal for exploration, scanning, inspecting deleted Git history, triaging findings, and reading built-in docs without memorizing flags.
+- **Scriptable CLI** (classic terminal subcommands) - ideal for automation, pre-commit checks, and CI pipelines.
 
 ---
 
 ## Key Capabilities
 
-- **18 Modular YAML Detection Rules** ? provider signatures and generic rules under `rules/providers/` and `rules/generic/`, paired with exclusion/placeholder policies under `rules/exclusions/defaults.yaml` (see [`docs/rules.md`](docs/rules.md)).
-- **Multi-Signal Detection Engine** ? combines signature matching, Shannon entropy, surrounding context analysis, multiline private-key (PEM) detection, and Python AST inspection.
-- **True Git Index Staged Scanning** ? inspects the *exact staged blobs* via `git diff --cached --name-status -z --find-renames`, `git cat-file -s :<path>`, and `git show :<path>`. Accurately catches staged secrets even if later removed from the working tree, ignores unstaged edits to already-staged files, and handles renames and deletions safely.
-- **Git History Forensics & Exposure Lifecycle** ? distinguishes `current_only`, `current_and_historical`, `historical_deleted`, `reappeared`, `staged_index`, and `unstaged_diff`. Explicitly reminds investigators that **deleting a secret from code does NOT revoke it** (`UNVERIFIED` offline).
-- **Persistent SQLite Scan History** ? stores redacted scan metadata, findings, and Git exposures locally in `.sentinel/sentinel.db` using Python's stdlib `sqlite3` (5 tables matching `apps/api/database.py` 1:1).
-- **Hardened HMAC-SHA256 Fingerprinting** ? tracks recurring exposures and triage decisions via `.sentinel/fingerprint.key` without storing raw secrets. Redacts key material from `repr`/`str`, writes atomically (`0o600`), validates corrupt/empty files, and refuses to silently regenerate a key when `baseline.json` already contains entries.
-- **Interactive Triage & Baseline Management** ? filter by search text, severity, and suppression status; inspect detection signals, confidence heuristics, commit timelines, and related fingerprints; require written reasons before marking `False Positive`, `Accepted Risk`, or `Resolved`.
-- **Redacted Reporting** ? exports `HTML`, `Markdown`, `JSON`, and `SARIF` reports with strict filename validation to block path traversal and reserved Windows filenames.
-- **Built-in Offline Learning** ? ships 14 offline concept guides accessible right inside the CLI and TUI (`sentinel docs`).
-- **Strict Summary Integrity** ? single-source-of-truth severity/count helpers guarantee displayed totals always match the loaded findings across working tree, staged, history, baseline filtering, and SQLite reload.
+- **18 Modular YAML Detection Rules** - provider signatures and generic rules under `rules/providers/` and `rules/generic/`, paired with exclusion/placeholder policies under `rules/exclusions/defaults.yaml` (see [`docs/rules.md`](docs/rules.md)).
+- **Multi-Signal Detection Engine** - combines signature matching, Shannon entropy, surrounding context analysis, multiline private-key (PEM) detection, and Python AST inspection.
+- **True Git Index Staged Scanning** - inspects the *exact staged blobs* via `git diff --cached --name-status -z --find-renames`, `git cat-file -s :<path>`, and `git show :<path>`. Accurately catches staged secrets even if later removed from the working tree, ignores unstaged edits to already-staged files, and handles renames and deletions safely.
+- **Git History Forensics & Exposure Lifecycle** - distinguishes `current_only`, `current_and_historical`, `historical_deleted`, `reappeared`, `staged_index`, and `unstaged_diff`. Explicitly reminds investigators that **deleting a secret from code does NOT revoke it** (`UNVERIFIED` offline).
+- **Persistent SQLite Scan History** - stores redacted scan metadata, findings, and Git exposures locally in `.sentinel/sentinel.db` using Python's stdlib `sqlite3` (5 tables matching `apps/api/database.py` 1:1).
+- **Hardened HMAC-SHA256 Fingerprinting** - tracks recurring exposures and triage decisions via `.sentinel/fingerprint.key` without storing raw secrets. Redacts key material from `repr`/`str`, writes atomically (`0o600`), validates corrupt/empty files, and refuses to silently regenerate a key when `baseline.json` already contains entries.
+- **Interactive Triage & Baseline Management** - filter by search text, severity, and suppression status; inspect detection signals, confidence heuristics, commit timelines, and related fingerprints; require written reasons before marking `False Positive`, `Accepted Risk`, or `Resolved`.
+- **Redacted Reporting** - exports `HTML`, `Markdown`, `JSON`, and `SARIF` reports with strict filename validation to block path traversal and reserved Windows filenames.
+- **Built-in Offline Learning** - ships 14 offline concept guides accessible right inside the CLI and TUI (`sentinel docs`).
+- **Strict Summary Integrity** - single-source-of-truth severity/count helpers guarantee displayed totals always match the loaded findings across working tree, staged, history, baseline filtering, and SQLite reload.
 
 ---
 
@@ -151,7 +151,7 @@ sentinel scan "C:\path	o\project" --unstaged
 | `?` | Keyboard Shortcuts | Open the centered shortcut reference modal (`Esc` to close). |
 | `q` | Quit | Exit SENTINEL safely. |
 
-> **Display note:** For the best TUI experience, maximize your terminal window (`120x35` or larger). Narrow windows (~80?95 columns) remain usable but may wrap CLI hints or scroll button rows horizontally.
+> **Display note:** For the best TUI experience, maximize your terminal window (`120x35` or larger). Narrow windows (~80-95 columns) remain usable but may wrap CLI hints or scroll button rows horizontally.
 
 ### CLI Command Reference
 
@@ -221,7 +221,7 @@ You **do not** need Git to use SENTINEL:
   - Corrupt, empty, symlink, or directory key paths fail closed with `FingerprintKeyError`.
   - Missing keys will **not** be silently regenerated if `.sentinel/baseline.json` already has entries (preventing silent invalidation of existing suppressions).
 - **Strict Baseline Loading:** Empty, corrupt, or invalid-schema `baseline.json` files raise `BaselineLoadError` instead of being silently overwritten.
-- **Safe Subprocess & Report Handling:** Git commands run with `shell=False` and NUL-delimited parsing (`-z`). Report export filenames block path traversal (`..`, `/`, `\`), invalid characters, and reserved Windows device names (`CON`, `NUL`, `COM1`?`9`, `LPT1`?`9`).
+- **Safe Subprocess & Report Handling:** Git commands run with `shell=False` and NUL-delimited parsing (`-z`). Report export filenames block path traversal (`..`, `/`, `\`), invalid characters, and reserved Windows device names (`CON`, `NUL`, `COM1-9`, `LPT1-9`).
 - **Deletion != Revocation:** Removing a secret from current files never erases Git history or revokes a leaked credential. Offline scans always report revocation status as `UNVERIFIED`.
 
 ---
@@ -230,30 +230,30 @@ You **do not** need Git to use SENTINEL:
 
 ```text
 Sentinel/
-??? apps/
-?   ??? cli/              # Typer + Rich scriptable CLI (`sentinel` subcommands)
-?   ??? tui/              # Textual interactive terminal UI (default `sentinel`)
-?   ??? api/              # FastAPI + SQLAlchemy + Alembic layer (optional, untouched in Phase 6)
-?   ??? web/              # Next.js web frontend (optional, untouched in Phase 6)
-??? packages/
-?   ??? shared/           # Models, ExposureStatus, summary invariants, HMAC key manager
-?   ??? detectors/        # YAML rule loader, signature/entropy/context/AST detectors
-?   ??? engine/           # Core scanner orchestrating multi-signal analysis
-?   ??? git_analysis/     # True Git index scanner, diff scanner, history forensics
-?   ??? intelligence/     # Baseline store, SQLite ScanHistoryStore, 14 offline docs, guidance
-?   ??? reporting/        # Redacted HTML, Markdown, JSON, and SARIF exporters
-?   ??? integrations/     # Hook integration utilities
-??? rules/
-?   ??? providers/        # Cloud, token, and private-key YAML rules
-?   ??? generic/          # Generic credential assignment & secret rules
-?   ??? exclusions/       # Exclusion and placeholder policies (`defaults.yaml`)
-??? docs/                 # Detailed rule catalog & reference documentation
-??? scripts/              # Synthetic benchmark (`scripts/benchmark.py`)
-??? tests/                # Unit and integration test suites (58 tests)
-??? .github/workflows/    # CI workflow (`sentinel.yml`)
-??? .pre-commit-hooks.yaml
-??? PROJECT_STATUS.md     # Phase-by-phase progress & verification log
-??? pyproject.toml
+|-- apps/
+|   |-- cli/              # Typer + Rich scriptable CLI (`sentinel` subcommands)
+|   |-- tui/              # Textual interactive terminal UI (default `sentinel`)
+|   |-- api/              # FastAPI + SQLAlchemy + Alembic layer (optional, untouched in Phase 6)
+|   `-- web/              # Next.js web frontend (optional, untouched in Phase 6)
+|-- packages/
+|   |-- shared/           # Models, ExposureStatus, summary invariants, HMAC key manager
+|   |-- detectors/        # YAML rule loader, signature/entropy/context/AST detectors
+|   |-- engine/           # Core scanner orchestrating multi-signal analysis
+|   |-- git_analysis/     # True Git index scanner, diff scanner, history forensics
+|   |-- intelligence/     # Baseline store, SQLite ScanHistoryStore, 14 offline docs, guidance
+|   |-- reporting/        # Redacted HTML, Markdown, JSON, and SARIF exporters
+|   `-- integrations/     # Hook integration utilities
+|-- rules/
+|   |-- providers/        # Cloud, token, and private-key YAML rules
+|   |-- generic/          # Generic credential assignment & secret rules
+|   `-- exclusions/       # Exclusion and placeholder policies (`defaults.yaml`)
+|-- docs/                 # Detailed rule catalog & reference documentation
+|-- scripts/              # Synthetic benchmark (`scripts/benchmark.py`)
+|-- tests/                # Unit and integration test suites (58 tests)
+|-- .github/workflows/    # CI workflow (`sentinel.yml`)
+|-- .pre-commit-hooks.yaml
+|-- PROJECT_STATUS.md     # Phase-by-phase progress & verification log
+`-- pyproject.toml
 ```
 
 ---
@@ -284,9 +284,9 @@ Benchmark scoring breakdown:
 - **`Fingerprint key error` on scan**
   Check that `<repo>/.sentinel/fingerprint.key` is readable and not empty/corrupted. If you intentionally deleted an old baseline and want to start fresh, remove or archive the old `.sentinel/baseline.json` before creating a new key.
 - **Unusual findings when scanning SENTINEL itself**
-  Expected ? `rules/providers/private_keys.yaml` contains key-header regexes, and `tests/` + `scripts/benchmark.py` contain synthetic fixtures. Scan `apps` and `packages` to check production code cleanly.
+  Expected - `rules/providers/private_keys.yaml` contains key-header regexes, and `tests/` + `scripts/benchmark.py` contain synthetic fixtures. Scan `apps` and `packages` to check production code cleanly.
 - **Finding appears in `Historical Deleted` after removing it from your files**
-  Expected ? removing a line from your current working tree does not rewrite Git history or revoke the credential. Verify locally whether the value was a real secret (rotate/revoke immediately) or a harmless mock/placeholder.
+  Expected - removing a line from your current working tree does not rewrite Git history or revoke the credential. Verify locally whether the value was a real secret (rotate/revoke immediately) or a harmless mock/placeholder.
 - **Prevent committing local SENTINEL state in other projects**
   Add `.sentinel/` to the target repository's `.gitignore`.
 
@@ -298,7 +298,7 @@ Benchmark scoring breakdown:
 - Offline operation cannot contact cloud/API providers, so revocation status is always reported as `UNVERIFIED`.
 - Multiline detection inside historical Git diffs currently focuses on PEM private-key blocks (working-tree and staged-index scans run full multiline analysis).
 - Conservative placeholder detection can still flag obvious mock values (such as `test-*-key`, `your-*`, or `replace-with-*`) for human review; these can be triaged with a written reason in `.sentinel/baseline.json`.
-- Very narrow terminal windows (~80?95 columns) can wrap Home CLI hints and clip rightmost filter/triage buttons on `FindingsScreen`; maximizing the terminal resolves this.
+- Very narrow terminal windows (~80-95 columns) can wrap Home CLI hints and clip rightmost filter/triage buttons on `FindingsScreen`; maximizing the terminal resolves this.
 
 ---
 
